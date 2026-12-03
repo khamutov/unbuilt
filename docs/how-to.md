@@ -24,7 +24,7 @@ You need unbuilt [installed](../README.md#install), a clone of its repository, a
 3. Write `design/unbuilt.toml`. Set `unbuilt` to the release that `unbuilt --version` prints, so that every contributor runs the same one. In `forbid`, list the paths that lead to your app, so that no page reaches into it.
 
 	```toml
-	unbuilt = "0.2.0"
+	unbuilt = "0.3.0"
 	forbid = ["../app"]
 
 	[product.acme]

@@ -22,13 +22,13 @@ It needs Rust 1.89 or later.
 A project that checks generated files byte for byte should pin a release, so that every contributor runs the same one. Add the tag, and a folder of the project to install into:
 
 ```sh
-cargo install --git https://github.com/khamutov/unbuilt --tag v0.2.0 --locked --root .tool
+cargo install --git https://github.com/khamutov/unbuilt --tag v0.3.0 --locked --root .tool
 .tool/bin/unbuilt --version
 ```
 
-`--version` prints `unbuilt 0.2.0`.
+`--version` prints `unbuilt 0.3.0`.
 
-Name the release in `unbuilt.toml` too, as `unbuilt = "0.2.0"`. `unbuilt check` and `unbuilt generate` then refuse to run as another release, and the message says which one to install. See [the release](docs/design-folder.md#the-release).
+Name the release in `unbuilt.toml` too, as `unbuilt = "0.3.0"`. `unbuilt check` and `unbuilt generate` then refuse to run as another release, and the message says which one to install. See [the release](docs/design-folder.md#the-release).
 
 ## Try the example
 
