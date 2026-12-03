@@ -893,7 +893,7 @@ mod tests {
         );
         let tokens = tokens(&text);
         let twin = token(&tokens, "semantic.bg.twin");
-        assert!(!twin.is_themed());
+        assert!(twin.is_themed());
         assert_eq!(color_of(twin, Mode::Light).rgb, [246, 245, 242]);
         assert_eq!(color_of(twin, Mode::Dark).rgb, [17, 19, 21]);
     }
@@ -921,10 +921,6 @@ mod tests {
             ["IBM Plex Sans", "system-ui", "sans-serif"]
         );
         assert_eq!(family(Mode::Dark), ["IBM Plex Mono", "monospace"]);
-        assert!(
-            !style.is_themed(),
-            "the style has no value of its own for the dark theme"
-        );
     }
 
     #[test]

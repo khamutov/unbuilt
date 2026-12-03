@@ -453,9 +453,10 @@ impl Token {
         self.path.to_string()
     }
 
-    /// Whether the source gives the token a value of its own in the dark theme.
+    /// Whether the token needs a value of its own in the dark theme: the source gives it one, or
+    /// it names a token whose value is not the same in both themes.
     pub fn is_themed(&self) -> bool {
-        self.declared_dark.is_some()
+        self.declared_dark.is_some() || self.light != self.dark
     }
 
     /// What the source holds for the theme: the dark value if it has one and the theme is dark,

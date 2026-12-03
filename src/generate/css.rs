@@ -402,6 +402,46 @@ mod tests {
         );
     }
 
+    /// The lines of `css` that set `property`, without their indent.
+    fn settings<'a>(css: &'a str, property: &str) -> Vec<&'a str> {
+        css.lines()
+            .map(str::trim_start)
+            .filter(|line| line.starts_with(&format!("{property}:")))
+            .collect()
+    }
+
+    #[test]
+    fn a_token_that_names_a_themed_token_is_dark_in_the_dark_theme() {
+        let text = edit(
+            SMALL,
+            "\"page\": {",
+            "\"twin\": {\"$value\": \"{semantic.bg.page}\"},\n      \"page\": {",
+        );
+        let build = build(&text);
+
+        let css = render(&build);
+        let (light, dark) = css
+            .split_once("@media (prefers-color-scheme: dark)")
+            .unwrap();
+        assert_eq!(settings(light, "--bg-twin"), ["--bg-twin: #f6f5f2;"]);
+        assert_eq!(settings(dark, "--bg-twin"), ["--bg-twin: #111315;"]);
+
+        let themes = render_themes(&build);
+        let (light, dark) = themes.split_once("[data-theme=\"dark\"]").unwrap();
+        assert_eq!(settings(light, "--bg-twin"), ["--bg-twin: #f6f5f2;"]);
+        assert_eq!(settings(dark, "--bg-twin"), ["--bg-twin: #111315;"]);
+    }
+
+    #[test]
+    fn a_token_that_is_the_same_in_both_themes_is_set_once() {
+        let build = build(SMALL);
+        assert_eq!(
+            settings(&render(&build), "--top-bar-height"),
+            ["--top-bar-height: 56px;"]
+        );
+        assert!(settings(&render_themes(&build), "--top-bar-height").is_empty());
+    }
+
     #[test]
     fn the_whole_output_of_the_small_source() {
         assert_eq!(
