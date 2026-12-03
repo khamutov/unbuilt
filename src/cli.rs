@@ -41,7 +41,8 @@ enum Command {
             required_unless_present = "chrome"
         )]
         outputs: Vec<(Emitter, PathBuf)>,
-        /// A folder of pages whose header the run writes between their chrome markers.
+        /// A product folder. The run writes the header between the chrome markers of its pages, and
+        /// site.css, board.css and board.js at its root.
         #[arg(long, value_name = "DIR")]
         chrome: Vec<PathBuf>,
         /// Write nothing, and exit 1 when a file differs from what would be written.

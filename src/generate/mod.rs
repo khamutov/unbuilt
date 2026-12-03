@@ -8,10 +8,15 @@
 //! The files are the same whatever the working directory, because a generated file names its
 //! source by the path from the root of the repository.
 //!
+//! Three more outputs depend on no token source. `assets` holds `site.css`, `board.css` and
+//! `board.js`, which the binary embeds, and a run with `--chrome` writes them at the root of each
+//! folder it is given, ahead of that folder's pages.
+//!
 //! A second kind of output, such as Dart constants for Flutter, is one more emitter: a module
 //! with a function from `&Build` to text, a variant of `Emitter` and a line in `Emitter::render`.
 //! The command line takes it from there.
 
+pub mod assets;
 pub mod chrome;
 pub mod css;
 pub mod json;
@@ -21,6 +26,7 @@ pub mod source;
 mod testing;
 pub mod tokens;
 
+use assets::Asset;
 use chrome::PagePath;
 use json::Node;
 use source::TokenError;
@@ -106,7 +112,8 @@ pub struct Request {
     pub source: PathBuf,
     /// Each file to write, with the emitter that makes it.
     pub outputs: Vec<(Emitter, PathBuf)>,
-    /// Folders of pages whose header the run writes, between the chrome markers of each page.
+    /// Product folders whose pages get the header between their chrome markers, and which get the
+    /// three files of the tool's own (`assets`) at their root.
     pub chrome: Vec<PathBuf>,
 }
 
@@ -197,6 +204,10 @@ pub fn plan(request: &Request) -> Result<Plan, Failure> {
     }
     let written: HashSet<PathBuf> = files.iter().map(|file| resolve(&file.path)).collect();
     for root in &request.chrome {
+        files.extend(Asset::ALL.map(|asset| Planned {
+            path: root.join(asset.file()),
+            bytes: asset.render().into_bytes(),
+        }));
         for path in html_files(root).map_err(|error| Failure::Read {
             path: root.clone(),
             error,

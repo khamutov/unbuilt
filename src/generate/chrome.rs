@@ -187,7 +187,7 @@ fn switch(
         })
         .collect();
     format!(
-        "<div class=\"site-switch text-label-s\" role=\"radiogroup\" aria-labelledby=\"{name_id}\">\
+        "<div class=\"site-switch ub-text-label-s\" role=\"radiogroup\" aria-labelledby=\"{name_id}\">\
          <span class=\"site-switch__name\" id=\"{name_id}\">{name}</span>\
          <span class=\"site-switch__options\">{options}</span></div>"
     )
@@ -232,8 +232,8 @@ pub fn render(build: &Build, page: &PagePath) -> String {
     format!(
         "{BEGIN}\n\
          <header class=\"site-header\">\n\
-         <a class=\"site-title text-title-s\" href=\"{up}index.html\">{} design</a>\n\
-         <nav class=\"text-label-m\">{links}</nav>\n\
+         <a class=\"site-title ub-text-title-s\" href=\"{up}index.html\">{} design</a>\n\
+         <nav class=\"ub-text-label-m\">{links}</nav>\n\
          {switches}</header>\n\
          {END}",
         esc(&build.product)
@@ -298,10 +298,26 @@ mod tests {
         let text = header("index.html");
         assert!(text.starts_with("<!-- chrome:begin"));
         assert!(text.ends_with("<!-- chrome:end -->"));
-        assert!(
-            text.contains(
-                "<a class=\"site-title text-title-s\" href=\"index.html\">Small design</a>"
-            )
+        assert!(text.contains(
+            "<a class=\"site-title ub-text-title-s\" href=\"index.html\">Small design</a>"
+        ));
+    }
+
+    #[test]
+    fn the_header_takes_its_type_from_the_tool_and_none_from_the_product() {
+        let text = header("boards/home.html");
+        let classes: Vec<&str> = text
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|word| word.contains("text-"))
+            .collect();
+        assert_eq!(
+            classes,
+            [
+                "ub-text-title-s",
+                "ub-text-label-m",
+                "ub-text-label-s",
+                "ub-text-label-s"
+            ]
         );
     }
 
