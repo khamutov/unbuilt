@@ -392,3 +392,21 @@ fn the_binary_runs_the_same_commands_and_its_exit_code_is_the_code() {
     let usage = Command::new(binary).arg("nope").output().unwrap();
     assert_eq!(usage.status.code(), Some(2));
 }
+
+#[test]
+fn guide_prints_the_guide_of_the_repository_byte_for_byte_from_any_folder() {
+    let guide =
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/guide.md")).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let ran = Command::new(env!("CARGO_BIN_EXE_unbuilt"))
+        .arg("guide")
+        .current_dir(elsewhere.path())
+        .output()
+        .unwrap();
+    assert_eq!(ran.status.code(), Some(0));
+    assert!(
+        ran.stdout == guide,
+        "the printed guide differs from assets/guide.md"
+    );
+    assert_eq!(String::from_utf8_lossy(&ran.stderr), "");
+}

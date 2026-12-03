@@ -3,40 +3,42 @@
 use std::fmt;
 use std::path::PathBuf;
 
-/// The rules of the check, by the word that a problem names them with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Rule {
-    Script,
-    External,
-    Link,
-    Outside,
-    Class,
-    Prefix,
-    Literal,
-    Token,
-    Index,
-    Screen,
-    Frame,
-    Board,
+/// Declares the rules from one list, so that a rule cannot have a variant without a name or be
+/// missing from `Rule::ALL`.
+macro_rules! rules {
+    ($($variant:ident => $name:literal,)*) => {
+        /// The rules of the check, by the word that a problem names them with.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Rule {
+            $($variant,)*
+        }
+
+        impl Rule {
+            /// Every rule, in the order of the declaration.
+            pub const ALL: &[Rule] = &[$(Rule::$variant,)*];
+
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Rule::$variant => $name,)*
+                }
+            }
+        }
+    };
 }
 
-impl Rule {
-    pub fn name(self) -> &'static str {
-        match self {
-            Rule::Script => "script",
-            Rule::External => "external",
-            Rule::Link => "link",
-            Rule::Outside => "outside",
-            Rule::Class => "class",
-            Rule::Prefix => "prefix",
-            Rule::Literal => "literal",
-            Rule::Token => "token",
-            Rule::Index => "index",
-            Rule::Screen => "screen",
-            Rule::Frame => "frame",
-            Rule::Board => "board",
-        }
-    }
+rules! {
+    Script => "script",
+    External => "external",
+    Link => "link",
+    Outside => "outside",
+    Class => "class",
+    Prefix => "prefix",
+    Literal => "literal",
+    Token => "token",
+    Index => "index",
+    Screen => "screen",
+    Frame => "frame",
+    Board => "board",
 }
 
 impl fmt::Display for Rule {

@@ -1,8 +1,8 @@
 //! The command line: `unbuilt generate` writes the files that come from a token source, `unbuilt
 //! check` holds the pages and stylesheets to their rules, `unbuilt serve` serves the folder, and
-//! `unbuilt comments ...` lists the comments of the boards, answers them and checks the files.
-//! Every command writes its answer to the writers it is given, so the whole of it runs in a test
-//! without a process.
+//! `unbuilt comments ...` lists the comments of the boards, answers them and checks the files, and
+//! `unbuilt guide` prints the instructions for a coding agent. Every command writes its answer to
+//! the writers it is given, so the whole of it runs in a test without a process.
 
 use crate::check::check;
 use crate::comments::{Author, Comment, Op, Pin, Status, Text};
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(name = "unbuilt", version, about = "The tool of the design folder", long_about = None)]
-struct Cli {
+pub(crate) struct Cli {
     #[command(subcommand)]
     command: Command,
 }
@@ -67,6 +67,8 @@ enum Command {
         #[command(subcommand)]
         command: CommentsCommand,
     },
+    /// Print the instructions for a coding agent that works in a design folder.
+    Guide,
 }
 
 #[derive(Subcommand)]
@@ -157,6 +159,10 @@ where
         Command::Check { dir } => check_pages(&dir, out, err),
         Command::Serve { dir, port } => serve(&dir, port, out, err),
         Command::Comments { command } => comments(command, out, err),
+        Command::Guide => {
+            write!(out, "{}", crate::guide::TEXT).ok();
+            0
+        }
     }
 }
 

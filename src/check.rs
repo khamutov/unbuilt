@@ -10,6 +10,10 @@ use std::fmt;
 use std::fs;
 use std::io;
 
+/// The word in brackets that names this check in a problem line, where the check of the pages
+/// names a rule.
+pub const TAG: &str = "comment";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     /// The path from the design folder, such as `almanac/comments/desktop-activity.jsonl`.
@@ -20,7 +24,7 @@ pub struct Problem {
 
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: [comment] {}", self.file, self.line, self.message)
+        write!(f, "{}:{}: [{TAG}] {}", self.file, self.line, self.message)
     }
 }
 

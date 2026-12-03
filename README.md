@@ -52,6 +52,17 @@ unbuilt serve .
 | `unbuilt comments reply DIR PRODUCT BOARD ID TEXT` | Adds a reply by the agent. |
 | `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks a comment resolved. `reopen` takes the same arguments and marks it open. |
 | `unbuilt comments check DIR` | Prints each comment file that is broken, and each comment that points at something its board no longer has. |
+| `unbuilt guide` | Prints the instructions for a coding agent that works in a design folder. |
+
+## Working with a coding agent
+
+`unbuilt guide` prints the method for an agent: the layers, the files it must not edit, the loop of `generate` and `check`, how to add a token, a component, a screen and a board, what each rule of the check means, and how to answer review comments. The binary holds the text, so it matches the release you installed and needs no network.
+
+Add one line to the `AGENTS.md` of your project:
+
+```
+Before you work in the design folder, run `unbuilt guide` and follow it.
+```
 
 ## Documentation
 

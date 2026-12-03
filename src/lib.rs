@@ -8,6 +8,7 @@ pub mod cli;
 pub mod comments;
 pub mod files;
 pub mod generate;
+pub mod guide;
 pub mod html;
 pub mod http;
 pub mod lines;

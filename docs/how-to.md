@@ -87,6 +87,8 @@ You now have a working design folder that still draws Almanac. Change the title 
 
 ## Act on review comments as an agent
 
+`unbuilt guide` prints these steps, and the rest of the method an agent needs, from the installed binary. Point your agent at it from your `AGENTS.md`. See [working with a coding agent](../README.md#working-with-a-coding-agent).
+
 1. List the open comments:
 
 	```sh
