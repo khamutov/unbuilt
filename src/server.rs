@@ -1,0 +1,330 @@
+//! The server of `unbuilt serve`: the design folder as static files, and one endpoint that writes
+//! the comments of a board.
+//!
+//! It listens on 127.0.0.1 and nowhere else, and it takes no address to listen on. A web page on
+//! any site can send a request to 127.0.0.1, so every request has to prove it comes from the
+//! design's own page: its `Host` names this server, and a write also carries an `Origin` that is
+//! this server, a JSON content type and a header that no other site can send without a preflight,
+//! which this server never answers.
+
+use crate::comments::{Comment, MAX_COMMENTS, MAX_REPLIES, MAX_TARGET, MAX_TARGET_TEXT, MAX_TEXT};
+use crate::comments::{FIELDS_OF_OPS, op_from_body};
+use crate::files;
+use crate::http::{HeadError, Request, Response, read_head, write_response};
+use crate::names::{BoardName, ProductName};
+use crate::paths::Design;
+use crate::refusal::Refusal;
+use crate::stamp::Stamp;
+use crate::store::{self, StoreError};
+use serde::Serialize;
+use std::io::{self, BufReader, Read, Write};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+/// The most a write may send, by its `Content-Length`.
+pub const MAX_BODY: usize = 16 * 1024;
+const MAX_CONNECTIONS: usize = 64;
+const READ_TIMEOUT: Duration = Duration::from_secs(10);
+const HEAD_DEADLINE: Duration = Duration::from_secs(15);
+/// What is read and thrown away after an answer, so that a client which sent more than was read
+/// still gets its answer and not a reset.
+const DRAIN: u64 = 64 * 1024;
+
+struct State {
+    design: Design,
+    port: u16,
+}
+
+pub struct Server {
+    listener: TcpListener,
+    state: Arc<State>,
+}
+
+impl Server {
+    /// Binds 127.0.0.1 at `port`, or at a free one for 0.
+    pub fn bind(dir: &Path, port: u16) -> io::Result<Server> {
+        let design = Design::open(dir)?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let port = listener.local_addr()?.port();
+        Ok(Server {
+            listener,
+            state: Arc::new(State { design, port }),
+        })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.state.port
+    }
+
+    pub fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    /// The address to open: the first product folder that has an `index.html`.
+    pub fn address(&self) -> String {
+        let product = std::fs::read_dir(self.state.design.root())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().join("index.html").is_file())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with('.'))
+            .min();
+        match product {
+            Some(product) => format!("http://127.0.0.1:{}/{product}/", self.port()),
+            None => format!("http://127.0.0.1:{}/", self.port()),
+        }
+    }
+
+    /// Serves until the process ends.
+    pub fn serve(self) {
+        accept_loop(&self.listener, &self.state, &AtomicBool::new(false));
+    }
+
+    /// Serves in a thread, until the returned handle is dropped.
+    pub fn spawn(self) -> Running {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let port = self.port();
+        let thread = thread::spawn(move || accept_loop(&self.listener, &self.state, &flag));
+        Running {
+            port,
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+pub struct Running {
+    port: u16,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Running {
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // A connection wakes the accept loop, which then sees the flag.
+        TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).ok();
+        if let Some(thread) = self.thread.take() {
+            thread.join().ok();
+        }
+    }
+}
+
+fn accept_loop(listener: &TcpListener, state: &Arc<State>, stop: &AtomicBool) {
+    let open = Arc::new(AtomicUsize::new(0));
+    for stream in listener.incoming() {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(stream) = stream else {
+            thread::sleep(Duration::from_millis(10));
+            continue;
+        };
+        if open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+            open.fetch_sub(1, Ordering::SeqCst);
+            continue;
+        }
+        let (state, open) = (state.clone(), open.clone());
+        thread::spawn(move || {
+            handle_connection(stream, &state);
+            open.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+}
+
+/// Reads one request, answers it, and closes. The body of a write is read only after every check
+/// that does not need it has passed.
+fn handle_connection(mut stream: TcpStream, state: &State) {
+    stream.set_read_timeout(Some(READ_TIMEOUT)).ok();
+    stream.set_write_timeout(Some(READ_TIMEOUT)).ok();
+    let Ok(read_half) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(read_half);
+    let (response, head_only) = match read_head(&mut reader, Instant::now() + HEAD_DEADLINE) {
+        Err(HeadError::Closed) => return,
+        Err(HeadError::Bad(why)) => (Response::error(400, why), false),
+        Err(HeadError::TooLarge) => (Response::error(431, "the request head is too large"), false),
+        Ok(request) => {
+            let mut body = |length: usize, interim: bool| -> io::Result<Vec<u8>> {
+                if interim {
+                    stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+                }
+                let mut bytes = Vec::with_capacity(length);
+                reader
+                    .by_ref()
+                    .take(length as u64)
+                    .read_to_end(&mut bytes)?;
+                Ok(bytes)
+            };
+            let response = route(state, &request, &mut body);
+            (response, request.method == "HEAD")
+        }
+    };
+    write_response(&mut stream, &response, head_only).ok();
+    stream.shutdown(Shutdown::Write).ok();
+    reader
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .ok();
+    io::copy(&mut reader.by_ref().take(DRAIN), &mut io::sink()).ok();
+}
+
+/// Reads exactly this many bytes of the body. The flag asks for `100 Continue` first.
+type ReadBody<'a> = dyn FnMut(usize, bool) -> io::Result<Vec<u8>> + 'a;
+
+fn route(state: &State, request: &Request, body: &mut ReadBody) -> Response {
+    if !host_is_ours(state, request) {
+        return Response::error(
+            403,
+            "this server answers only to 127.0.0.1 and localhost, on its own port",
+        );
+    }
+    let path = request.target.split('?').next().unwrap_or_default();
+    if let Some(rest) = path.strip_prefix("/__comments/") {
+        return comments(state, request, rest, body);
+    }
+    match request.method.as_str() {
+        "GET" | "HEAD" => files::respond(state.design.root(), path),
+        _ => Response::not_allowed("GET, HEAD"),
+    }
+}
+
+fn host_is_ours(state: &State, request: &Request) -> bool {
+    let port = state.port;
+    request.header("host").is_some_and(|host| {
+        let host = host.to_ascii_lowercase();
+        host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+    })
+}
+
+fn origin_is_ours(state: &State, request: &Request) -> bool {
+    let port = state.port;
+    request.header("origin").is_some_and(|origin| {
+        let origin = origin.to_ascii_lowercase();
+        origin == format!("http://127.0.0.1:{port}") || origin == format!("http://localhost:{port}")
+    })
+}
+
+fn comments(state: &State, request: &Request, rest: &str, body: &mut ReadBody) -> Response {
+    if rest.is_empty() {
+        return match request.method.as_str() {
+            "GET" | "HEAD" => capability(),
+            _ => Response::not_allowed("GET, HEAD"),
+        };
+    }
+    if request.method != "POST" {
+        return Response::not_allowed("POST");
+    }
+    write(state, request, rest, body)
+}
+
+/// What a client may learn without writing: that this server can save, and its limits.
+fn capability() -> Response {
+    let ops: Vec<&str> = FIELDS_OF_OPS.iter().map(|(name, _)| *name).collect();
+    Response::json(
+        200,
+        &serde_json::json!({
+            "save": true,
+            "ops": ops,
+            "limits": {
+                "body_bytes": MAX_BODY,
+                "text": MAX_TEXT,
+                "target": MAX_TARGET,
+                "target_text": MAX_TARGET_TEXT,
+                "replies": MAX_REPLIES,
+                "comments": MAX_COMMENTS,
+            },
+        }),
+    )
+}
+
+#[derive(Serialize)]
+struct Saved<'a> {
+    comments: &'a [Comment],
+}
+
+/// `POST /__comments/<product>/<board>`. The checks run from the cheapest, which needs nothing of
+/// the body, to the dearest, and nothing is read or written until all of them have passed.
+fn write(state: &State, request: &Request, rest: &str, body: &mut ReadBody) -> Response {
+    if !origin_is_ours(state, request) {
+        return Response::error(403, "this endpoint answers only the design's own page");
+    }
+    let json = request.header("content-type").is_some_and(|value| {
+        let kind = value.split(';').next().unwrap_or_default().trim();
+        kind.eq_ignore_ascii_case("application/json")
+    });
+    if !json {
+        return Response::error(415, "the content type must be application/json");
+    }
+    if request.header("x-design-comments") != Some("1") {
+        return Response::error(403, "the header X-Design-Comments: 1 is missing");
+    }
+    if request.header("transfer-encoding").is_some() {
+        return Response::error(411, "send a Content-Length and not a chunked body");
+    }
+    let Some(length) = request.header("content-length") else {
+        return Response::error(411, "a Content-Length is required");
+    };
+    if length.is_empty() || !length.bytes().all(|b| b.is_ascii_digit()) {
+        return Response::error(400, "the Content-Length is not a number");
+    }
+    let length = match length.parse::<usize>() {
+        Ok(length) if length <= MAX_BODY => length,
+        _ => return Response::error(413, &format!("the body is at most {MAX_BODY} bytes")),
+    };
+    let place = rest
+        .split_once('/')
+        .ok_or_else(|| Refusal::not_found("there is no such board"))
+        .and_then(|(product, board)| {
+            state
+                .design
+                .place(&ProductName::parse(product)?, &BoardName::parse(board)?)
+        });
+    let Ok(place) = place else {
+        return Response::error(404, "there is no such board");
+    };
+    let interim = request
+        .header("expect")
+        .is_some_and(|v| v.eq_ignore_ascii_case("100-continue"));
+    let Ok(bytes) = body(length, interim) else {
+        return Response::error(400, "the body could not be read");
+    };
+    if bytes.len() != length {
+        return Response::error(400, "the body is shorter than its Content-Length");
+    }
+    let op = match op_from_body(&bytes) {
+        Ok(op) => op,
+        Err(refusal) => return Response::error(400, refusal.message()),
+    };
+    match store::update(&place, op, Stamp::now()) {
+        Ok(changed) => Response::json(
+            200,
+            &Saved {
+                comments: &changed.after.comments,
+            },
+        ),
+        Err(StoreError::Refused(Refusal::NotFound(message))) => Response::error(404, &message),
+        Err(StoreError::Refused(Refusal::Invalid(message))) => Response::error(400, &message),
+        Err(StoreError::Broken(_)) => Response::error(
+            409,
+            "the comment file on disk is broken, so nothing was changed; \
+             `unbuilt comments check` lists the problems",
+        ),
+        Err(StoreError::Io(_)) => {
+            Response::error(500, "the comment file could not be read or written")
+        }
+    }
+}

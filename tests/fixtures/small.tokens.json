@@ -1,0 +1,81 @@
+{
+  "raw": {
+    "color": {
+      "$type": "color",
+      "paper": {
+        "50": {"$value": {"colorSpace": "srgb", "components": [0.9647, 0.9608, 0.949], "hex": "#f6f5f2"}}
+      },
+      "slate": {
+        "900": {"$value": {"colorSpace": "srgb", "components": [0.0667, 0.0745, 0.0824], "hex": "#111315"}}
+      },
+      "alpha": {
+        "slate-900": {
+          "12": {"$value": {"colorSpace": "srgb", "components": [0.0667, 0.0745, 0.0824], "hex": "#111315", "alpha": 0.12}}
+        }
+      }
+    },
+    "shadow": {
+      "$type": "shadow",
+      "menu": {
+        "$value": [
+          {"color": "{raw.color.alpha.slate-900.12}", "offsetX": {"value": 0, "unit": "px"}, "offsetY": {"value": 8, "unit": "px"}, "blur": {"value": 24, "unit": "px"}, "spread": {"value": 0, "unit": "px"}},
+          {"color": "{raw.color.alpha.slate-900.12}", "offsetX": {"value": 0, "unit": "px"}, "offsetY": {"value": 1, "unit": "px"}, "blur": {"value": 3, "unit": "px"}, "spread": {"value": 0, "unit": "px"}}
+        ]
+      }
+    },
+    "font": {
+      "family": {
+        "$type": "fontFamily",
+        "sans": {"$value": ["IBM Plex Sans", "system-ui", "sans-serif"]}
+      },
+      "weight": {
+        "$type": "fontWeight",
+        "semibold": {"$value": 600}
+      },
+      "size": {
+        "$type": "dimension",
+        "24": {"$value": {"value": 24, "unit": "px"}}
+      },
+      "line-height": {
+        "$type": "dimension",
+        "32": {"$value": {"value": 32, "unit": "px"}}
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "56": {"$value": {"value": 56, "unit": "px"}}
+    }
+  },
+  "semantic": {
+    "bg": {
+      "$type": "color",
+      "page": {
+        "$value": "{raw.color.paper.50}",
+        "$extensions": {"mode": {"dark": "{raw.color.slate.900}"}}
+      }
+    },
+    "shadow": {
+      "$type": "shadow",
+      "menu": {"$value": "{raw.shadow.menu}"}
+    },
+    "font": {
+      "$type": "fontFamily",
+      "sans": {"$value": "{raw.font.family.sans}"}
+    },
+    "top-bar": {
+      "$type": "dimension",
+      "height": {"$value": "{raw.size.56}"}
+    },
+    "text-style": {
+      "$type": "typography",
+      "title-l": {
+        "$value": {
+          "fontFamily": "{semantic.font.sans}",
+          "fontSize": "{raw.font.size.24}",
+          "fontWeight": "{raw.font.weight.semibold}",
+          "lineHeight": "{raw.font.line-height.32}"
+        }
+      }
+    }
+  }
+}

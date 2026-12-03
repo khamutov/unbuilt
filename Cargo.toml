@@ -1,0 +1,32 @@
+[package]
+name = "unbuilt"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "ISC"
+publish = false
+description = "Keeps a product's UX design as static HTML: generates CSS and token pages from a JSON token source, holds pages to lint rules, and stores review comments pinned on boards"
+
+[lib]
+name = "unbuilt"
+path = "src/lib.rs"
+
+[[bin]]
+name = "unbuilt"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

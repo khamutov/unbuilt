@@ -1,0 +1,727 @@
+//! The command line: `unbuilt generate` writes the files that come from a token source, `unbuilt
+//! check` holds the pages and stylesheets to their rules, `unbuilt serve` serves the folder, and
+//! `unbuilt comments ...` lists the comments of the boards, answers them and checks the files.
+//! Every command writes its answer to the writers it is given, so the whole of it runs in a test
+//! without a process.
+
+use crate::check::check;
+use crate::comments::{Author, Comment, Op, Pin, Status, Text};
+use crate::generate::{self, Emitter, Outcome, Request};
+use crate::lint;
+use crate::names::{BoardName, ProductName};
+use crate::paths::{Design, Place};
+use crate::server::Server;
+use crate::settings;
+use crate::stamp::Stamp;
+use crate::store::{self, StoreError};
+use clap::{Parser, Subcommand, ValueEnum};
+use serde::Serialize;
+use std::ffi::OsString;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+#[derive(Parser)]
+#[command(name = "unbuilt", version, about = "The tool of the design folder", long_about = None)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Write the files that come from a token source, or with --check say which are stale.
+    Generate {
+        /// The token source, such as almanac/almanac.tokens.json.
+        source: PathBuf,
+        /// A file to write, as EMITTER=PATH, such as css=tokens.css. Repeat it for more files.
+        #[arg(
+            long = "write",
+            value_name = "EMITTER=PATH",
+            value_parser = output,
+            required_unless_present = "chrome"
+        )]
+        outputs: Vec<(Emitter, PathBuf)>,
+        /// A folder of pages whose header the run writes between their chrome markers.
+        #[arg(long, value_name = "DIR")]
+        chrome: Vec<PathBuf>,
+        /// Write nothing, and exit 1 when a file differs from what would be written.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Fail when a page or a stylesheet of the design folder breaks a rule. Writes nothing.
+    Check {
+        /// The design folder, which holds unbuilt.toml.
+        dir: PathBuf,
+    },
+    /// Serve the design folder as static files on 127.0.0.1, with the endpoint that saves comments.
+    Serve {
+        /// The design folder.
+        dir: PathBuf,
+        /// The port to listen on.
+        #[arg(default_value_t = 8765)]
+        port: u16,
+    },
+    /// Review comments on the boards of the design folder.
+    Comments {
+        #[command(subcommand)]
+        command: CommentsCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum CommentsCommand {
+    /// Print the open comments of every board, in words that need no other file to act on.
+    List {
+        /// The design folder.
+        dir: PathBuf,
+        /// The resolved comments too.
+        #[arg(long)]
+        all: bool,
+        /// Only this board, by its file name without `.html`.
+        #[arg(long, value_name = "NAME")]
+        board: Option<String>,
+        /// Print the comments as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Answer a comment as the agent.
+    Reply {
+        dir: PathBuf,
+        product: String,
+        board: String,
+        id: i64,
+        /// Start it with `--` if it starts with a dash.
+        text: String,
+    },
+    /// Mark a comment resolved. A note is added as a reply by the agent.
+    Resolve {
+        dir: PathBuf,
+        product: String,
+        board: String,
+        id: i64,
+        #[arg(long, value_name = "TEXT")]
+        note: Option<String>,
+    },
+    /// Mark a comment open again. A note is added as a reply by the agent.
+    Reopen {
+        dir: PathBuf,
+        product: String,
+        board: String,
+        id: i64,
+        #[arg(long, value_name = "TEXT")]
+        note: Option<String>,
+    },
+    /// Fail when a comment file is broken or a comment points at nothing its board has.
+    Check {
+        /// The design folder.
+        dir: PathBuf,
+    },
+}
+
+/// Runs a command line and returns its exit code: 0 for success, 1 for a refusal or a problem
+/// found, and 2 for a command that could not be understood or a folder that is not one.
+pub fn run<I, T>(args: I, out: &mut dyn Write, err: &mut dyn Write) -> u8
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let cli = match Cli::try_parse_from(args) {
+        Ok(cli) => cli,
+        Err(error) => {
+            let text = error.render().to_string();
+            if error.use_stderr() {
+                write!(err, "{text}").ok();
+            } else {
+                write!(out, "{text}").ok();
+            }
+            return u8::try_from(error.exit_code()).unwrap_or(2);
+        }
+    };
+    match cli.command {
+        Command::Generate {
+            source,
+            outputs,
+            chrome,
+            check,
+        } => generate(
+            &Request {
+                source,
+                outputs,
+                chrome,
+            },
+            check,
+            out,
+            err,
+        ),
+        Command::Check { dir } => check_pages(&dir, out, err),
+        Command::Serve { dir, port } => serve(&dir, port, out, err),
+        Command::Comments { command } => comments(command, out, err),
+    }
+}
+
+fn output(text: &str) -> Result<(Emitter, PathBuf), String> {
+    let emitters = || {
+        Emitter::value_variants()
+            .iter()
+            .filter_map(|emitter| emitter.to_possible_value())
+            .map(|value| value.get_name().to_owned())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let Some((name, path)) = text.split_once('=') else {
+        return Err(format!(
+            "write each file as EMITTER=PATH, such as css=tokens.css, the emitters being {}",
+            emitters()
+        ));
+    };
+    match Emitter::from_str(name, false) {
+        Ok(emitter) => Ok((emitter, PathBuf::from(path))),
+        Err(_) => Err(format!(
+            "{name} is not an emitter, the emitters are {}",
+            emitters()
+        )),
+    }
+}
+
+/// Exits 0 when every file is written or current, 1 when `--check` finds a file that differs, and
+/// 2 when the source or a page is refused or a file cannot be read or written.
+fn generate(request: &Request, check: bool, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let done = generate::plan(request).and_then(|plan| generate::settle(&plan, !check));
+    let done = match done {
+        Ok(done) => done,
+        Err(failure) => {
+            writeln!(err, "error: {failure}").ok();
+            return 2;
+        }
+    };
+    let mut stale = 0;
+    for (path, outcome) in &done {
+        let word = match outcome {
+            Outcome::Current => "current ",
+            Outcome::Stale => {
+                stale += 1;
+                "STALE   "
+            }
+            Outcome::Wrote => "wrote   ",
+        };
+        writeln!(out, "{word} {}", path.display()).ok();
+    }
+    if stale > 0 {
+        writeln!(
+            err,
+            "{stale} generated file(s) differ from {}. Run `unbuilt generate` with the same arguments and without --check, and commit the result.",
+            request.source.display()
+        )
+        .ok();
+        return 1;
+    }
+    0
+}
+
+/// Prints each problem as `file:line: [rule] message` and exits 1 when there is one. Exits 2 when
+/// the folder is not one, its `unbuilt.toml` is missing or does not fit its products, or a file in
+/// it cannot be read.
+fn check_pages(dir: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    if !dir.is_dir() {
+        writeln!(err, "error: {} is not a folder", dir.display()).ok();
+        return 2;
+    }
+    let settings = match settings::read(dir) {
+        Ok(settings) => settings,
+        Err(failure) => {
+            writeln!(err, "error: {failure}").ok();
+            return 2;
+        }
+    };
+    let report = match lint::check(dir, &settings) {
+        Ok(report) => report,
+        Err(failure) => {
+            writeln!(err, "error: {failure}").ok();
+            return 2;
+        }
+    };
+    for problem in &report.problems {
+        writeln!(err, "{problem}").ok();
+    }
+    if report.problems.is_empty() {
+        writeln!(
+            out,
+            "ok: {} pages and {} stylesheets in {}",
+            report.pages,
+            report.sheets,
+            dir.display()
+        )
+        .ok();
+        0
+    } else {
+        writeln!(
+            err,
+            "{} problem(s) in {}",
+            report.problems.len(),
+            dir.display()
+        )
+        .ok();
+        1
+    }
+}
+
+/// Prints the address when the server is ready, then serves until the process is stopped.
+fn serve(dir: &Path, port: u16, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    match Server::bind(dir, port) {
+        Ok(server) => {
+            writeln!(out, "{}", server.address()).ok();
+            out.flush().ok();
+            server.serve();
+            0
+        }
+        Err(error) => {
+            writeln!(
+                err,
+                "error: could not serve {} on 127.0.0.1:{port} ({error})",
+                dir.display()
+            )
+            .ok();
+            1
+        }
+    }
+}
+
+fn comments(command: CommentsCommand, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let dir = match &command {
+        CommentsCommand::List { dir, .. }
+        | CommentsCommand::Reply { dir, .. }
+        | CommentsCommand::Resolve { dir, .. }
+        | CommentsCommand::Reopen { dir, .. }
+        | CommentsCommand::Check { dir } => dir.clone(),
+    };
+    let Ok(design) = Design::open(&dir) else {
+        writeln!(err, "error: {} is not a folder", dir.display()).ok();
+        return 2;
+    };
+    match command {
+        CommentsCommand::List {
+            all, board, json, ..
+        } => list(&design, &dir, all, board.as_deref(), json, out, err),
+        CommentsCommand::Reply {
+            product,
+            board,
+            id,
+            text,
+            ..
+        } => change(
+            &design,
+            &product,
+            &board,
+            id,
+            Change::Reply(&text),
+            out,
+            err,
+        ),
+        CommentsCommand::Resolve {
+            product,
+            board,
+            id,
+            note,
+            ..
+        } => {
+            let note = note.as_deref();
+            change(
+                &design,
+                &product,
+                &board,
+                id,
+                Change::Status(Status::Resolved, note),
+                out,
+                err,
+            )
+        }
+        CommentsCommand::Reopen {
+            product,
+            board,
+            id,
+            note,
+            ..
+        } => {
+            let note = note.as_deref();
+            change(
+                &design,
+                &product,
+                &board,
+                id,
+                Change::Status(Status::Open, note),
+                out,
+                err,
+            )
+        }
+        CommentsCommand::Check { .. } => run_check(&design, &dir, out, err),
+    }
+}
+
+enum Change<'a> {
+    Reply(&'a str),
+    Status(Status, Option<&'a str>),
+}
+
+fn change(
+    design: &Design,
+    product: &str,
+    board: &str,
+    id: i64,
+    change: Change,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let outcome = (|| -> Result<(Place, Op, crate::store::Changed), StoreError> {
+        let place = design.place(&ProductName::parse(product)?, &BoardName::parse(board)?)?;
+        let id = crate::comments::CommentId::new(id)?;
+        let op = match change {
+            Change::Reply(text) => Op::Reply {
+                id,
+                by: Author::Agent,
+                text: Text::parse(text.trim())?,
+            },
+            Change::Status(to, note) => Op::SetStatus {
+                id,
+                to,
+                by: Author::Agent,
+                note: match note.map(str::trim) {
+                    None | Some("") => None,
+                    Some(text) => Some(Text::parse(text)?),
+                },
+            },
+        };
+        let changed = store::update(&place, op.clone(), Stamp::now())?;
+        Ok((place, op, changed))
+    })();
+    let (place, op, changed) = match outcome {
+        Ok(done) => done,
+        Err(error) => {
+            writeln!(err, "error: {}", store_message(&error)).ok();
+            return 1;
+        }
+    };
+    let label = |id| format!("comment {id} on {}/{}", place.product, place.board);
+    let line = match (&op, changed.is_change()) {
+        (Op::Reply { id, .. }, _) => format!("Replied to {}.", label(id)),
+        (
+            Op::SetStatus {
+                id,
+                to: Status::Resolved,
+                ..
+            },
+            true,
+        ) => format!("Resolved {}.", label(id)),
+        (
+            Op::SetStatus {
+                id,
+                to: Status::Open,
+                ..
+            },
+            true,
+        ) => format!("Reopened {}.", label(id)),
+        (Op::SetStatus { id, to, .. }, false) => format!(
+            "Nothing changed: {} is already {to}. Use `reply` to add to it.",
+            label(id)
+        ),
+        _ => "Done.".to_owned(),
+    };
+    writeln!(out, "{line}").ok();
+    0
+}
+
+fn store_message(error: &StoreError) -> String {
+    match error {
+        StoreError::Refused(refusal) => refusal.to_string(),
+        StoreError::Broken(broken) => format!(
+            "the comment file is broken, so nothing was changed ({broken}). \
+             `unbuilt comments check DIR` lists every problem"
+        ),
+        StoreError::Io(io) => format!("the comment file could not be read or written ({io})"),
+    }
+}
+
+fn run_check(design: &Design, dir: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let report = match check(design) {
+        Ok(report) => report,
+        Err(error) => {
+            writeln!(err, "error: {} could not be read ({error})", dir.display()).ok();
+            return 1;
+        }
+    };
+    for problem in &report.problems {
+        writeln!(err, "{problem}").ok();
+    }
+    if report.problems.is_empty() {
+        writeln!(
+            out,
+            "ok: {} comments in {} files in {}",
+            report.comments,
+            report.files,
+            dir.display()
+        )
+        .ok();
+        0
+    } else {
+        writeln!(
+            err,
+            "{} problem(s) in the comments of {}",
+            report.problems.len(),
+            dir.display()
+        )
+        .ok();
+        1
+    }
+}
+
+/// One comment of a board, as `--json` prints it: the comment's own keys, after where it is.
+#[derive(Serialize)]
+struct Listed<'a> {
+    product: &'a str,
+    board: &'a str,
+    link: String,
+    #[serde(flatten)]
+    comment: &'a Comment,
+}
+
+fn list(
+    design: &Design,
+    dir: &Path,
+    all: bool,
+    only: Option<&str>,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let only = match only.map(BoardName::parse).transpose() {
+        Ok(only) => only,
+        Err(refusal) => {
+            writeln!(err, "error: {refusal}").ok();
+            return 1;
+        }
+    };
+    let files = match design.comment_files() {
+        Ok(files) => files,
+        Err(error) => {
+            writeln!(err, "error: {} could not be read ({error})", dir.display()).ok();
+            return 1;
+        }
+    };
+    let mut found: Vec<(ProductName, BoardName, Vec<Comment>)> = Vec::new();
+    let mut failed = false;
+    for file in files {
+        if only
+            .as_ref()
+            .is_some_and(|only| only.as_str() != file.board)
+        {
+            continue;
+        }
+        let shown = format!("{}/comments/{}.jsonl", file.product, file.board);
+        let read = (|| -> Result<_, StoreError> {
+            let product = ProductName::parse(&file.product)?;
+            let board = BoardName::parse(&file.board)?;
+            let place = design.place(&product, &board)?;
+            Ok((product, board, store::read(&place)?.comments))
+        })();
+        match read {
+            Ok(entry) => found.push(entry),
+            Err(StoreError::Broken(broken)) => {
+                failed = true;
+                for problem in broken.0 {
+                    writeln!(err, "{shown}:{}: {}", problem.line, problem.message).ok();
+                }
+            }
+            Err(error) => {
+                failed = true;
+                writeln!(err, "{shown}:1: {}", store_message(&error)).ok();
+            }
+        }
+    }
+    let shown: Vec<(&ProductName, &BoardName, &Comment)> = found
+        .iter()
+        .flat_map(|(p, b, comments)| comments.iter().map(move |c| (p, b, c)))
+        .filter(|(_, _, c)| all || c.status == Status::Open)
+        .collect();
+    if json {
+        let listed: Vec<Listed> = shown
+            .iter()
+            .map(|(p, b, comment)| Listed {
+                product: p.as_str(),
+                board: b.as_str(),
+                link: link(p, b, comment),
+                comment,
+            })
+            .collect();
+        match serde_json::to_string_pretty(&listed) {
+            Ok(text) => writeln!(out, "{text}").ok(),
+            Err(_) => return 1,
+        };
+    } else if shown.is_empty() {
+        let resolved = found
+            .iter()
+            .flat_map(|(_, _, comments)| comments)
+            .filter(|c| c.status == Status::Resolved)
+            .count();
+        let hint = if resolved > 0 {
+            format!(" {resolved} resolved. Add --all to list them.")
+        } else {
+            String::new()
+        };
+        writeln!(out, "No open comments (in {}).{hint}", dir.display()).ok();
+    } else {
+        let boards = {
+            let mut names: Vec<_> = shown.iter().map(|(p, b, _)| (p, b)).collect();
+            names.dedup();
+            names.len()
+        };
+        let kind = if all { "comment" } else { "open comment" };
+        writeln!(
+            out,
+            "{} {kind}{} on {boards} board{}. Paths are from the folder you run this in.",
+            shown.len(),
+            plural(shown.len()),
+            plural(boards)
+        )
+        .ok();
+        for (product, board, comment) in &shown {
+            writeln!(out, "\n{}", describe(dir, product, board, comment)).ok();
+        }
+        let tool = tool_command();
+        let folder = quote(&dir.display().to_string());
+        writeln!(
+            out,
+            "\nAnswer one:  {tool} comments reply {folder} PRODUCT BOARD ID TEXT\n\
+             Close one:   {tool} comments resolve {folder} PRODUCT BOARD ID --note TEXT"
+        )
+        .ok();
+    }
+    u8::from(failed)
+}
+
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
+}
+
+fn link(product: &ProductName, board: &BoardName, comment: &Comment) -> String {
+    format!("{product}/boards/{board}.html#comment-{}", comment.id)
+}
+
+/// A path under the design folder as the person gave the folder, so that it opens from where they
+/// stand.
+fn shown_path(dir: &Path, parts: &[&str]) -> String {
+    let mut path = if dir == Path::new(".") {
+        PathBuf::new()
+    } else {
+        dir.to_path_buf()
+    };
+    path.extend(parts);
+    path.display().to_string()
+}
+
+/// One comment in words that need no other file to be understood.
+fn describe(dir: &Path, product: &ProductName, board: &BoardName, comment: &Comment) -> String {
+    let point = comment.pin.point();
+    let mut rows: Vec<(&str, String)> = vec![
+        ("place", link(product, board, comment)),
+        (
+            "board file",
+            shown_path(dir, &[product.as_str(), "boards", &format!("{board}.html")]),
+        ),
+        ("flow", comment.flow.to_string()),
+    ];
+    match &comment.pin {
+        Pin::Screen {
+            screen,
+            width,
+            theme,
+            ..
+        } => {
+            rows.push((
+                "screen file",
+                shown_path(dir, &[product.as_str(), "screens", screen.as_str()]),
+            ));
+            rows.push(("frame", format!("{} px wide, {theme} theme", width.get())));
+            rows.push((
+                "point",
+                format!(
+                    "x {}, y {}, inside the screen, in its own CSS pixels",
+                    point.x, point.y
+                ),
+            ));
+        }
+        Pin::Board { .. } => {
+            rows.push((
+                "screen file",
+                "none, the pin is on the board and not on a screen".to_owned(),
+            ));
+            rows.push((
+                "point",
+                format!(
+                    "x {}, y {}, from the top-left corner of the flow's box, in the canvas's \
+                     layout pixels",
+                    point.x, point.y
+                ),
+            ));
+        }
+    }
+    if !comment.target.as_str().is_empty() || !comment.target_text.as_str().is_empty() {
+        rows.push(("target", comment.target.as_str().to_owned()));
+        rows.push(("target text", comment.target_text.as_str().to_owned()));
+    }
+    rows.push(("written", comment.at.to_string()));
+    let mut lines = vec![format!(
+        "{product}/{board}  comment {}  {}",
+        comment.id, comment.status
+    )];
+    lines.extend(
+        rows.iter()
+            .map(|(label, value)| format!("  {:<13}{value}", format!("{label}:"))),
+    );
+    lines.push("  comment:".to_owned());
+    lines.extend(
+        comment
+            .text
+            .as_str()
+            .split('\n')
+            .map(|l| format!("    {l}")),
+    );
+    if !comment.replies.is_empty() {
+        lines.push("  replies:".to_owned());
+        for reply in &comment.replies {
+            let mut text = reply.text.as_str().split('\n');
+            lines.push(format!(
+                "    {} {}: {}",
+                reply.at,
+                reply.by,
+                text.next().unwrap_or_default()
+            ));
+            lines.extend(text.map(|l| format!("      {l}")));
+        }
+    }
+    lines.join("\n")
+}
+
+/// How to run this program again from where the person stands: its own path, from the folder they
+/// are in when it is below it.
+fn tool_command() -> String {
+    let Ok(exe) = std::env::current_exe() else {
+        return "unbuilt".to_owned();
+    };
+    let shown = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| exe.strip_prefix(cwd).ok().map(Path::to_path_buf))
+        .unwrap_or(exe);
+    quote(&shown.display().to_string())
+}
+
+/// A word for a shell: left as it is when it needs no quotes.
+fn quote(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'_' | b'-' | b'+'));
+    if plain {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}

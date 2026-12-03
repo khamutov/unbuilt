@@ -1,0 +1,1013 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::{OPEN, RESOLVED, Tree, snapshot, tree};
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::time::{Duration, Instant};
+use unbuilt::server::{Running, Server};
+use unbuilt::stamp::Stamp;
+
+const MARKER: &str = "zq-secret-marker-41";
+
+struct Reply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|e| panic!("not JSON ({e}): {}", self.text()))
+    }
+
+    fn comments(&self) -> Vec<Value> {
+        self.json()["comments"].as_array().unwrap().clone()
+    }
+}
+
+/// Reads until the server closes. Every answer is held to the rules that hold for all of them.
+fn read_reply(stream: &mut TcpStream) -> Reply {
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 4096];
+    while let Ok(n) = stream.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&chunk[..n]);
+    }
+    let split = data
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or_else(|| panic!("no answer: {:?}", String::from_utf8_lossy(&data)));
+    let head = String::from_utf8_lossy(&data[..split]).into_owned();
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .unwrap()
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let headers: Vec<(String, String)> = lines
+        .map(|l| {
+            let (k, v) = l.split_once(": ").unwrap();
+            (k.to_owned(), v.to_owned())
+        })
+        .collect();
+    let reply = Reply {
+        status,
+        headers,
+        body: data[split + 4..].to_vec(),
+    };
+    assert_eq!(reply.header("cache-control"), Some("no-store"), "{head}");
+    assert_eq!(reply.header("connection"), Some("close"), "{head}");
+    assert!(
+        !reply
+            .headers
+            .iter()
+            .any(|(k, _)| k.to_ascii_lowercase().starts_with("access-control-")),
+        "a CORS header was sent: {head}"
+    );
+    reply
+}
+
+fn connect(port: u16) -> TcpStream {
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+}
+
+struct Call {
+    port: u16,
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    /// Whether to add the Content-Length of the body when no header gives one.
+    measure: bool,
+}
+
+fn call(port: u16, method: &str, path: &str) -> Call {
+    Call {
+        port,
+        method: method.to_owned(),
+        path: path.to_owned(),
+        headers: vec![("Host".into(), format!("127.0.0.1:{port}"))],
+        body: None,
+        measure: true,
+    }
+}
+
+/// A write that is allowed, for a test to spoil one part of.
+fn post(port: u16, path: &str, body: &Value) -> Call {
+    call(port, "POST", path)
+        .header("Origin", &format!("http://127.0.0.1:{port}"))
+        .header("Content-Type", "application/json")
+        .header("X-Design-Comments", "1")
+        .body(body.to_string().as_bytes())
+}
+
+impl Call {
+    fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    fn without(mut self, name: &str) -> Self {
+        self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+        self.measure &= !name.eq_ignore_ascii_case("content-length");
+        self
+    }
+
+    fn with(self, name: &str, value: &str) -> Self {
+        self.without(name).header(name, value)
+    }
+
+    fn body(mut self, bytes: &[u8]) -> Self {
+        self.body = Some(bytes.to_vec());
+        self
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let mut text = format!("{} {} HTTP/1.1\r\n", self.method, self.path);
+        for (k, v) in &self.headers {
+            text.push_str(&format!("{k}: {v}\r\n"));
+        }
+        let has_length = self
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-length"));
+        if let (Some(body), false, true) = (&self.body, has_length, self.measure) {
+            text.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        }
+        text.push_str("\r\n");
+        let mut bytes = text.into_bytes();
+        bytes.extend_from_slice(self.body.as_deref().unwrap_or_default());
+        bytes
+    }
+
+    fn send(self) -> Reply {
+        let mut stream = connect(self.port);
+        stream.write_all(&self.bytes()).unwrap();
+        read_reply(&mut stream)
+    }
+}
+
+fn start(tree: &Tree) -> Running {
+    Server::bind(&tree.path(), 0).unwrap().spawn()
+}
+
+fn get(port: u16, path: &str) -> Reply {
+    call(port, "GET", path).send()
+}
+
+// --- static files ---
+
+#[test]
+fn it_listens_on_127_0_0_1_and_nowhere_else() {
+    let tree = tree();
+    let server = Server::bind(&tree.path(), 0).unwrap();
+    let address = server.local_addr().unwrap();
+    assert_eq!(address.ip().to_string(), "127.0.0.1");
+    assert_ne!(address.port(), 0);
+    assert_eq!(
+        server.address(),
+        format!("http://127.0.0.1:{}/almanac/", address.port())
+    );
+}
+
+#[test]
+fn a_file_is_served_with_its_type_its_bytes_and_an_order_to_keep_no_copy() {
+    let tree = tree();
+    for (name, content) in [
+        ("almanac/a.css", "a { margin: 0 }"),
+        ("almanac/a.js", "let x = 1;"),
+        ("almanac/a.json", "{}"),
+        ("almanac/a.svg", "<svg/>"),
+        ("almanac/a.png", "png"),
+        ("almanac/a.woff2", "font"),
+        ("almanac/a b.html", "<p>spaced</p>"),
+    ] {
+        tree.put(name, content);
+    }
+    let server = start(&tree);
+    let port = server.port();
+    for (path, wanted, content) in [
+        (
+            "/almanac/boards/demo.html",
+            "text/html; charset=utf-8",
+            common::BOARD,
+        ),
+        (
+            "/almanac/a.css",
+            "text/css; charset=utf-8",
+            "a { margin: 0 }",
+        ),
+        (
+            "/almanac/a.js",
+            "text/javascript; charset=utf-8",
+            "let x = 1;",
+        ),
+        ("/almanac/a.json", "application/json", "{}"),
+        (
+            "/almanac/comments/demo.jsonl",
+            "application/x-ndjson",
+            &format!("{OPEN}\n{RESOLVED}\n"),
+        ),
+        ("/almanac/a.svg", "image/svg+xml", "<svg/>"),
+        ("/almanac/a.png", "image/png", "png"),
+        ("/almanac/a.woff2", "font/woff2", "font"),
+        (
+            "/almanac/a%20b.html",
+            "text/html; charset=utf-8",
+            "<p>spaced</p>",
+        ),
+    ] {
+        let reply = get(port, path);
+        assert_eq!(reply.status, 200, "{path}");
+        assert_eq!(reply.header("content-type"), Some(wanted), "{path}");
+        assert_eq!(reply.text(), content, "{path}");
+        assert_eq!(reply.header("x-content-type-options"), Some("nosniff"));
+    }
+}
+
+#[test]
+fn a_folder_gives_its_index_and_a_folder_without_a_slash_is_sent_to_the_one_with_it() {
+    let tree = tree();
+    tree.put("almanac/empty/readme.txt", "x");
+    let server = start(&tree);
+    let port = server.port();
+    let index = get(port, "/almanac/");
+    assert_eq!((index.status, index.text().as_str()), (200, "<p>index</p>"));
+    let moved = get(port, "/almanac");
+    assert_eq!(moved.status, 301);
+    assert_eq!(moved.header("location"), Some("/almanac/"));
+    assert_eq!(get(port, "/almanac/empty/").status, 404);
+    assert_eq!(get(port, "/").status, 404);
+    assert_eq!(get(port, "/almanac/nothing.html").status, 404);
+}
+
+#[test]
+fn a_head_request_has_the_headers_and_no_body() {
+    let tree = tree();
+    let server = start(&tree);
+    let reply = call(server.port(), "HEAD", "/almanac/index.html").send();
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.header("content-length"), Some("12"));
+    assert!(reply.body.is_empty());
+}
+
+#[test]
+fn no_path_reaches_a_file_outside_the_folder_or_a_dot_file() {
+    let tree = tree();
+    std::fs::write(tree.base().join("secret.txt"), MARKER).unwrap();
+    tree.put(".hidden", MARKER);
+    tree.put("almanac/.hidden", MARKER);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(tree.base(), tree.path().join("link-out")).unwrap();
+        std::os::unix::fs::symlink(
+            tree.base().join("secret.txt"),
+            tree.path().join("almanac/secret-link.txt"),
+        )
+        .unwrap();
+    }
+    let server = start(&tree);
+    let port = server.port();
+    for path in [
+        "/../secret.txt",
+        "/almanac/../../secret.txt",
+        "/%2e%2e/secret.txt",
+        "/%2E%2E/secret.txt",
+        "/almanac/%2e%2e/%2e%2e/secret.txt",
+        "/almanac/..%2f..%2fsecret.txt",
+        "/%2e%2e%2fsecret.txt",
+        "/..%5csecret.txt",
+        "/almanac/boards/..%2f..%2f..%2fsecret.txt",
+        "//secret.txt",
+        "/almanac//index.html",
+        "/./almanac/index.html",
+        "/almanac/./index.html",
+        "/.hidden",
+        "/almanac/.hidden",
+        "/link-out/secret.txt",
+        "/almanac/secret-link.txt",
+        "/almanac/%00",
+        "/%",
+    ] {
+        let reply = get(port, path);
+        assert!(!reply.text().contains(MARKER), "{path} gave up the secret");
+        assert!(
+            matches!(reply.status, 400 | 404),
+            "{path} gave {}",
+            reply.status
+        );
+    }
+    let absolute = call(
+        port,
+        "GET",
+        &format!("http://127.0.0.1:{port}/almanac/index.html"),
+    )
+    .send();
+    assert_eq!(absolute.status, 400);
+}
+
+#[test]
+fn a_request_with_another_host_is_refused_for_files_and_for_the_endpoint() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let body = json!({"op": "delete", "id": 1});
+    for host in [
+        format!("{MARKER}.example"),
+        format!("{MARKER}.example:{port}"),
+        "127.0.0.1".to_owned(),
+        "localhost".to_owned(),
+        format!("127.0.0.1:{}", port.wrapping_add(1)),
+        format!("localhost:{}", port.wrapping_add(1)),
+        format!("127.0.0.1.{MARKER}:{port}"),
+        format!("0.0.0.0:{port}"),
+        String::new(),
+    ] {
+        let before = snapshot(tree.base());
+        for reply in [
+            call(port, "GET", "/almanac/index.html")
+                .with("Host", &host)
+                .send(),
+            call(port, "GET", "/__comments/").with("Host", &host).send(),
+            post(port, "/__comments/almanac/demo", &body)
+                .with("Host", &host)
+                .send(),
+        ] {
+            assert_eq!(reply.status, 403, "Host {host:?}");
+            assert!(!reply.text().contains(MARKER));
+        }
+        assert_eq!(snapshot(tree.base()), before);
+    }
+    let none = call(port, "GET", "/almanac/index.html")
+        .without("Host")
+        .send();
+    assert_eq!(none.status, 403);
+    for host in [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("LocalHost:{port}"),
+    ] {
+        let reply = call(port, "GET", "/almanac/index.html")
+            .with("Host", &host)
+            .send();
+        assert_eq!(reply.status, 200, "Host {host}");
+    }
+}
+
+// --- the write endpoint ---
+
+fn add_body() -> Value {
+    json!({
+        "op": "add", "flow": "idle", "screen": null, "width": null, "theme": null,
+        "x": 5, "y": 6, "text": "Move this left", "target": "main", "target_text": "Idle"
+    })
+}
+
+#[test]
+fn a_page_can_tell_this_server_from_a_plain_static_one() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let reply = get(port, "/__comments/");
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.header("content-type"), Some("application/json"));
+    let info = reply.json();
+    assert_eq!(info["save"], true);
+    assert_eq!(
+        info["ops"],
+        json!(["add", "edit", "reply", "resolve", "reopen", "delete"])
+    );
+    assert_eq!(info["limits"]["text"], 4000);
+    assert_eq!(info["limits"]["body_bytes"], 16384);
+}
+
+#[test]
+fn every_operation_works_through_the_endpoint_and_the_file_follows() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let path = "/__comments/almanac/demo";
+    let file = "almanac/comments/demo.jsonl";
+    let original = tree.read(file);
+
+    let added = post(port, path, &add_body()).send();
+    assert_eq!(added.status, 200, "{}", added.text());
+    assert_eq!(added.header("content-type"), Some("application/json"));
+    let comments = added.comments();
+    assert_eq!(comments.len(), 3);
+    let new = comments.last().unwrap();
+    assert_eq!(
+        (new["id"].as_u64(), new["status"].as_str()),
+        (Some(3), Some("open"))
+    );
+    assert_eq!(new["text"], "Move this left");
+    assert_eq!(new["target_text"], "Idle");
+    let at = Stamp::parse(new["at"].as_str().unwrap()).unwrap();
+    assert!(
+        Stamp::now().unix().abs_diff(at.unix()) < 10,
+        "the server's clock stamps it"
+    );
+    assert!(
+        tree.read(file).starts_with(&original),
+        "the old lines are untouched"
+    );
+    assert_eq!(tree.read(file).lines().count(), 3);
+
+    let edited = post(
+        port,
+        path,
+        &json!({"op": "edit", "id": 3, "text": "Move this right"}),
+    )
+    .send();
+    assert_eq!(edited.comments()[2]["text"], "Move this right");
+
+    let replied = post(
+        port,
+        path,
+        &json!({"op": "reply", "id": 1, "text": "Which link?"}),
+    )
+    .send();
+    let reply = &replied.comments()[0]["replies"][0];
+    assert_eq!(
+        (reply["by"].as_str(), reply["text"].as_str()),
+        (Some("reviewer"), Some("Which link?"))
+    );
+    assert!(Stamp::parse(reply["at"].as_str().unwrap()).is_ok());
+
+    let resolved = post(
+        port,
+        path,
+        &json!({"op": "resolve", "id": 1, "text": "Fine now"}),
+    )
+    .send();
+    assert_eq!(resolved.comments()[0]["status"], "resolved");
+    assert_eq!(resolved.comments()[0]["replies"][1]["text"], "Fine now");
+    let reopened = post(port, path, &json!({"op": "reopen", "id": 1})).send();
+    assert_eq!(reopened.comments()[0]["status"], "open");
+
+    let deleted = post(port, path, &json!({"op": "delete", "id": 3})).send();
+    assert_eq!(deleted.comments().len(), 2);
+    assert!(tree.read(file).ends_with("{\"deleted\":3}\n"));
+    let again = post(port, path, &add_body()).send();
+    assert_eq!(again.comments().last().unwrap()["id"], 4, "3 stays unused");
+
+    for id in [1, 2, 4] {
+        let last = post(port, path, &json!({"op": "delete", "id": id})).send();
+        assert_eq!(last.status, 200);
+    }
+    assert!(!tree.exists(file), "a file with nothing left is removed");
+    assert!(tree.exists("almanac/boards/demo.html"));
+    let empty = post(port, path, &json!({"op": "reopen", "id": 1})).send();
+    assert_eq!(empty.status, 404);
+    assert_eq!(post(port, path, &add_body()).send().comments()[0]["id"], 1);
+}
+
+#[test]
+fn only_the_comment_file_of_the_board_is_written() {
+    let tree = tree();
+    std::fs::write(tree.base().join("outside.txt"), "x").unwrap();
+    let before = snapshot(tree.base());
+    let server = start(&tree);
+    let port = server.port();
+    let reply = post(port, "/__comments/almanac/other", &add_body()).send();
+    assert_eq!(reply.status, 200);
+    let after = snapshot(tree.base());
+    let changed: Vec<&String> = after
+        .keys()
+        .filter(|k| before.get(*k) != after.get(*k))
+        .collect();
+    assert_eq!(changed, ["design/almanac/comments/other.jsonl"]);
+    assert_eq!(before.keys().count() + 1, after.keys().count());
+}
+
+/// A request that must be refused, with the status it must get, and the proof that it changed
+/// nothing and quoted nothing back.
+struct Refused<'a> {
+    tree: &'a Tree,
+    before: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+impl<'a> Refused<'a> {
+    fn new(tree: &'a Tree) -> Self {
+        Refused {
+            tree,
+            before: snapshot(tree.base()),
+        }
+    }
+
+    fn check(&self, what: &str, reply: Reply, statuses: &[u16]) {
+        assert!(
+            statuses.contains(&reply.status),
+            "{what}: got {} {}",
+            reply.status,
+            reply.text()
+        );
+        let text = reply.text();
+        assert!(
+            !text.contains(MARKER),
+            "{what}: the answer quotes the request: {text}"
+        );
+        if reply.status != 301 {
+            let body = reply.json();
+            assert_eq!(body.as_object().unwrap().len(), 1, "{what}: {text}");
+            assert!(
+                body["error"].as_str().is_some_and(|e| !e.is_empty()),
+                "{what}: {text}"
+            );
+        }
+        assert_eq!(
+            snapshot(self.tree.base()),
+            self.before,
+            "{what}: something was written"
+        );
+    }
+}
+
+const PATH: &str = "/__comments/almanac/demo";
+
+#[test]
+fn a_write_from_another_origin_or_with_none_is_refused() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = Refused::new(&tree);
+    let body = add_body();
+    for origin in [
+        format!("http://{MARKER}.example"),
+        "null".to_owned(),
+        format!("http://127.0.0.1:{}", port.wrapping_add(1)),
+        format!("https://127.0.0.1:{port}"),
+        format!("http://127.0.0.1:{port}.{MARKER}.example"),
+        format!("http://127.0.0.1.{MARKER}:{port}"),
+        "http://127.0.0.1".to_owned(),
+        format!("http://0.0.0.0:{port}"),
+        String::new(),
+    ] {
+        refused.check(
+            &format!("Origin {origin:?}"),
+            post(port, PATH, &body).with("Origin", &origin).send(),
+            &[403],
+        );
+    }
+    refused.check(
+        "no Origin",
+        post(port, PATH, &body).without("Origin").send(),
+        &[403],
+    );
+    let own = post(port, PATH, &body)
+        .with("Origin", &format!("http://localhost:{port}"))
+        .send();
+    assert_eq!(own.status, 200, "{}", own.text());
+}
+
+#[test]
+fn a_write_needs_the_json_type_and_the_custom_header_and_a_preflight_is_refused() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = Refused::new(&tree);
+    let body = add_body();
+    for kind in [
+        "text/plain",
+        "application/x-www-form-urlencoded",
+        "multipart/form-data; boundary=x",
+        "application/json-patch+json",
+        "application/jsonx",
+        MARKER,
+    ] {
+        refused.check(
+            &format!("type {kind}"),
+            post(port, PATH, &body).with("Content-Type", kind).send(),
+            &[415],
+        );
+    }
+    refused.check(
+        "no type",
+        post(port, PATH, &body).without("Content-Type").send(),
+        &[415],
+    );
+    for value in ["0", "true", "", MARKER] {
+        refused.check(
+            &format!("X-Design-Comments {value:?}"),
+            post(port, PATH, &body)
+                .with("X-Design-Comments", value)
+                .send(),
+            &[403],
+        );
+    }
+    refused.check(
+        "no custom header",
+        post(port, PATH, &body).without("X-Design-Comments").send(),
+        &[403],
+    );
+
+    let preflight = call(port, "OPTIONS", PATH)
+        .header("Origin", &format!("http://{MARKER}.example"))
+        .header("Access-Control-Request-Method", "POST")
+        .header(
+            "Access-Control-Request-Headers",
+            "content-type,x-design-comments",
+        )
+        .send();
+    refused.check("preflight", preflight, &[405]);
+    let allowed = post(port, PATH, &body)
+        .with("Content-Type", "Application/JSON; charset=utf-8")
+        .send();
+    assert_eq!(allowed.status, 200);
+}
+
+#[test]
+fn a_body_is_read_by_its_content_length_and_a_large_one_is_refused_unread() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = Refused::new(&tree);
+    let body = add_body();
+    refused.check(
+        "no length",
+        post(port, PATH, &body).without("Content-Length").send(),
+        &[411],
+    );
+
+    let chunked = call(port, "POST", PATH)
+        .header("Origin", &format!("http://127.0.0.1:{port}"))
+        .header("Content-Type", "application/json")
+        .header("X-Design-Comments", "1")
+        .header("Transfer-Encoding", "chunked");
+    let mut raw = chunked.bytes();
+    raw.extend_from_slice(
+        format!("{:x}\r\n{}\r\n0\r\n\r\n", body.to_string().len(), body).as_bytes(),
+    );
+    let mut stream = connect(port);
+    stream.write_all(&raw).unwrap();
+    refused.check("chunked", read_reply(&mut stream), &[411]);
+
+    for length in ["abc", "-1", "1e3", "+5", "", "12 34"] {
+        let reply = post(port, PATH, &body)
+            .header("Content-Length", length)
+            .send();
+        refused.check(&format!("length {length:?}"), reply, &[400]);
+    }
+
+    let started = Instant::now();
+    for length in ["16385", "1000000", "99999999999999999999999999"] {
+        let reply = post(port, PATH, &body)
+            .with("Content-Length", length)
+            .body(b"")
+            .send();
+        refused.check(&format!("declared {length}"), reply, &[413, 400]);
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "a large body is refused without waiting for it"
+    );
+
+    let big = vec![b' '; 16385];
+    refused.check(
+        "a 16385 byte body",
+        post(port, PATH, &body).body(&big).send(),
+        &[413],
+    );
+
+    let mut exact = br#"{"op":"delete","id":1}"#.to_vec();
+    exact.resize(16384, b' ');
+    let reply = post(port, PATH, &body).body(&exact).send();
+    assert_eq!(
+        reply.status,
+        200,
+        "16384 bytes is within the limit: {}",
+        reply.text()
+    );
+
+    let refused = Refused::new(&tree);
+    let mut stream = connect(port);
+    let short = post(port, PATH, &body)
+        .with("Content-Length", "400")
+        .body(b"{\"op\"");
+    stream.write_all(&short.bytes()).unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+    refused.check("a short body", read_reply(&mut stream), &[400]);
+}
+
+#[test]
+fn a_path_that_is_not_a_board_is_not_found_and_nothing_is_written() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = Refused::new(&tree);
+    let body = add_body();
+    for path in [
+        "/__comments/../almanac/demo",
+        "/__comments/almanac/..",
+        "/__comments/almanac/%2e%2e",
+        "/__comments/%2e%2e/demo",
+        "/__comments/almanac%2fx/demo",
+        "/__comments/almanac/demo%2fx",
+        "/__comments/almanac/demo/extra",
+        "/__comments/almanac/demo/",
+        "/__comments/almanac/",
+        "/__comments/almanac",
+        "/__comments/almanac/nope",
+        "/__comments/nope/demo",
+        "/__comments/Almanac/demo",
+        "/__comments/almanac/Demo",
+        "/__comments//demo",
+        "/__comments/almanac/demo.html",
+        "/__comments/almanac/demo.jsonl",
+        "/__comments/almanac/..%2fcomments%2fdemo",
+        &format!("/__comments/almanac/{MARKER}"),
+    ] {
+        refused.check(path, post(port, path, &body).send(), &[400, 404]);
+    }
+}
+
+#[test]
+fn every_other_method_on_the_endpoint_and_a_post_anywhere_else_is_405() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = Refused::new(&tree);
+    let own_origin = format!("http://127.0.0.1:{port}");
+    for method in [
+        "GET", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "PROPFIND",
+    ] {
+        let reply = call(port, method, PATH)
+            .header("Origin", &own_origin)
+            .send();
+        if method == "HEAD" {
+            assert_eq!(reply.status, 405);
+        } else {
+            refused.check(method, reply, &[405]);
+        }
+    }
+    for path in [
+        "/almanac/index.html",
+        "/",
+        "/__comments",
+        "/almanac/comments/demo.jsonl",
+        "/nothing",
+    ] {
+        let reply = post(port, path, &add_body()).send();
+        refused.check(&format!("POST {path}"), reply, &[405]);
+    }
+    for method in ["PUT", "DELETE", "OPTIONS"] {
+        refused.check(
+            method,
+            call(port, method, "/almanac/index.html").send(),
+            &[405],
+        );
+    }
+    refused.check(
+        "POST on the capability",
+        post(port, "/__comments/", &add_body()).send(),
+        &[405],
+    );
+}
+
+#[test]
+fn the_client_cannot_say_who_wrote_or_when_and_an_unknown_field_is_refused() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = Refused::new(&tree);
+    let with = |extra: &str, value: Value, mut base: Value| {
+        base[extra] = value;
+        base
+    };
+    for (what, body) in [
+        (
+            "by on a reply",
+            with(
+                "by",
+                json!("agent"),
+                json!({"op": "reply", "id": 1, "text": "x"}),
+            ),
+        ),
+        (
+            "by on a resolve",
+            with("by", json!("agent"), json!({"op": "resolve", "id": 1})),
+        ),
+        (
+            "at on a reply",
+            with(
+                "at",
+                json!("2020-01-01T00:00:00Z"),
+                json!({"op": "reply", "id": 1, "text": "x"}),
+            ),
+        ),
+        (
+            "at on an add",
+            with("at", json!("2020-01-01T00:00:00Z"), add_body()),
+        ),
+        ("id on an add", with("id", json!(99), add_body())),
+        (
+            "status on an add",
+            with("status", json!("resolved"), add_body()),
+        ),
+        ("replies on an add", with("replies", json!([]), add_body())),
+        ("a field of its own", with(MARKER, json!(1), add_body())),
+        (
+            "a field of its own on a delete",
+            with(MARKER, json!(1), json!({"op": "delete", "id": 1})),
+        ),
+    ] {
+        refused.check(
+            what,
+            post(port, PATH, &body)
+                .body(body.to_string().as_bytes())
+                .send(),
+            &[400],
+        );
+    }
+}
+
+#[test]
+fn a_body_that_is_not_a_good_operation_is_a_400_in_plain_words() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = Refused::new(&tree);
+    let long = "x".repeat(4001);
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("not JSON", MARKER.as_bytes().to_vec()),
+        ("an array", format!("[\"{MARKER}\"]").into_bytes()),
+        ("empty", Vec::new()),
+        ("no op", br#"{"id":1}"#.to_vec()),
+        ("an unknown op", format!(r#"{{"op":"{MARKER}","id":1}}"#).into_bytes()),
+        ("a text too long", json!({"op": "reply", "id": 1, "text": long}).to_string().into_bytes()),
+        ("an empty text", br#"{"op":"reply","id":1,"text":"   "}"#.to_vec()),
+        ("a comment that is not there", br#"{"op":"reply","id":77,"text":"x"}"#.to_vec()),
+        ("an id that is a string", format!(r#"{{"op":"delete","id":"{MARKER}"}}"#).into_bytes()),
+        ("a pin with a screen and no width", json!({"op":"add","flow":"idle","screen":"a.html","width":null,"theme":null,"x":1,"y":2,"text":"t"}).to_string().into_bytes()),
+        ("a flow with a bad name", json!({"op":"add","flow":format!("{MARKER}!"),"screen":null,"width":null,"theme":null,"x":1,"y":2,"text":"t"}).to_string().into_bytes()),
+    ];
+    for (what, body) in cases {
+        let reply = post(port, PATH, &Value::Null)
+            .body(&body)
+            .with("Content-Length", &body.len().to_string())
+            .send();
+        let wanted: &[u16] = if what == "a comment that is not there" {
+            &[404]
+        } else {
+            &[400]
+        };
+        refused.check(what, reply, wanted);
+    }
+}
+
+#[test]
+fn a_file_that_is_broken_on_disk_is_not_changed_and_answers_409() {
+    let tree = tree();
+    tree.put("almanac/comments/demo.jsonl", "not json\n");
+    let server = start(&tree);
+    let refused = Refused::new(&tree);
+    let reply = post(server.port(), PATH, &add_body()).send();
+    refused.check("a broken file", reply, &[409]);
+}
+
+#[test]
+fn writes_at_the_same_time_lose_none() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let threads: Vec<_> = (0..16)
+        .map(|n| {
+            std::thread::spawn(move || {
+                let mut body = add_body();
+                body["text"] = json!(format!("comment {n}"));
+                post(port, PATH, &body).send().status
+            })
+        })
+        .collect();
+    for thread in threads {
+        assert_eq!(thread.join().unwrap(), 200);
+    }
+    let file = tree.read("almanac/comments/demo.jsonl");
+    let mut ids: Vec<u64> = file
+        .lines()
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["id"]
+                .as_u64()
+                .unwrap()
+        })
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, (1..=18).collect::<Vec<_>>());
+}
+
+#[test]
+fn one_request_is_read_from_a_connection_and_what_follows_it_is_never_run() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let before = snapshot(tree.base());
+    let smuggled = post(port, PATH, &add_body()).bytes();
+
+    let mut first = call(port, "GET", "/almanac/index.html").bytes();
+    first.extend_from_slice(&smuggled);
+    let mut stream = connect(port);
+    stream.write_all(&first).unwrap();
+    let reply = read_reply(&mut stream);
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        reply.text(),
+        "<p>index</p>",
+        "one answer, and it is the first request's"
+    );
+
+    let mut body = vec![b' '; 20_000];
+    body.extend_from_slice(&smuggled);
+    let big = call(port, "POST", PATH)
+        .header("Origin", "http://evil.example")
+        .header("Content-Type", "application/json")
+        .header("X-Design-Comments", "1")
+        .body(&body);
+    let mut stream = connect(port);
+    stream.write_all(&big.bytes()).unwrap();
+    let reply = read_reply(&mut stream);
+    assert_eq!(reply.status, 403);
+    assert_eq!(
+        snapshot(tree.base()),
+        before,
+        "a request inside another request's body ran"
+    );
+}
+
+#[test]
+fn a_client_that_asks_for_100_continue_gets_it_before_it_sends_a_large_body() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let mut body = add_body();
+    body["text"] = json!("long ".repeat(400));
+    let request = post(port, PATH, &body).header("Expect", "100-continue");
+    let bytes = request.bytes();
+    let split = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let mut stream = connect(port);
+    stream.write_all(&bytes[..split]).unwrap();
+    let mut interim = [0u8; 25];
+    stream.read_exact(&mut interim).unwrap();
+    assert_eq!(&interim, b"HTTP/1.1 100 Continue\r\n\r\n");
+    stream.write_all(&bytes[split..]).unwrap();
+    assert_eq!(read_reply(&mut stream).status, 200);
+}
+
+#[test]
+fn a_client_that_sends_nothing_does_not_stop_the_next_one_being_served() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let _idle = connect(port);
+    let mut half = connect(port);
+    half.write_all(b"GET /almanac/index.html HTTP/1.1\r\nHost: ")
+        .unwrap();
+    assert_eq!(get(port, "/almanac/index.html").status, 200);
+}
+
+#[test]
+fn a_malformed_request_gets_a_400_or_no_answer_and_the_server_goes_on() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    for raw in [
+        &b"GARBAGE\r\n\r\n"[..],
+        b"GET / HTTP/9.9\r\n\r\n",
+        b"GET /\x00 HTTP/1.1\r\n\r\n",
+        b"\xff\xfe\xfd\r\n\r\n",
+        b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n",
+    ] {
+        let mut stream = connect(port);
+        stream.write_all(raw).unwrap();
+        let reply = read_reply(&mut stream);
+        assert_eq!(reply.status, 400, "{raw:?}");
+    }
+    let huge = format!("GET /{} HTTP/1.1\r\n\r\n", "a".repeat(20_000));
+    let mut stream = connect(port);
+    stream.write_all(huge.as_bytes()).unwrap();
+    assert_eq!(read_reply(&mut stream).status, 431);
+    assert_eq!(get(port, "/almanac/index.html").status, 200);
+}

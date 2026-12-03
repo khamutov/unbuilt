@@ -1,0 +1,299 @@
+//! The check of every comment file under the design folder: each line is a comment, and each
+//! comment points at something its board still has.
+
+use crate::board::{Board, Frame};
+use crate::comments::{Comment, Pin, scan};
+use crate::names::{BoardName, ProductName};
+use crate::paths::{Design, Found};
+use crate::refusal::Refusal;
+use std::fmt;
+use std::fs;
+use std::io;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// The path from the design folder, such as `almanac/comments/desktop-activity.jsonl`.
+    pub file: String,
+    pub line: usize,
+    pub message: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}: [comment] {}", self.file, self.line, self.message)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Report {
+    pub problems: Vec<Problem>,
+    pub files: usize,
+    pub comments: usize,
+}
+
+pub fn check(design: &Design) -> io::Result<Report> {
+    let mut report = Report::default();
+    for found in design.comment_files()? {
+        report.files += 1;
+        let file = format!("{}/comments/{}.jsonl", found.product, found.board);
+        let (comments, problems) = check_file(design, &found);
+        report.comments += comments;
+        report
+            .problems
+            .extend(problems.into_iter().map(|(line, message)| Problem {
+                file: file.clone(),
+                line,
+                message,
+            }));
+    }
+    Ok(report)
+}
+
+/// The number of comments read from one file, and its problems as (line, message).
+fn check_file(design: &Design, found: &Found) -> (usize, Vec<(usize, String)>) {
+    let (product, board) = match (
+        ProductName::parse(&found.product),
+        BoardName::parse(&found.board),
+    ) {
+        (Ok(product), Ok(board)) => (product, board),
+        _ => {
+            let message = "the product and the file name must be lower case words joined by \
+                           dashes, so no board has this name";
+            return (0, vec![(1, message.to_owned())]);
+        }
+    };
+    let place = match design.place(&product, &board) {
+        Ok(place) => place,
+        Err(Refusal::NotFound(_)) => {
+            let message = format!(
+                "there is no board {product}/boards/{board}.html, so these comments point at nothing"
+            );
+            return (0, vec![(1, message)]);
+        }
+        Err(refusal) => return (0, vec![(1, refusal.to_string())]),
+    };
+    let Ok(data) = fs::read(&place.file) else {
+        return (0, vec![(1, "the file cannot be read".to_owned())]);
+    };
+    let scanned = scan(&data);
+    let mut problems: Vec<(usize, String)> = scanned
+        .problems
+        .iter()
+        .map(|p| (p.line, p.message.clone()))
+        .collect();
+    let html = fs::read(&place.page)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    let board = Board::parse(&html);
+    for (line, comment) in &scanned.entries {
+        if let Some(message) = pointing_problem(&board, comment) {
+            problems.push((*line, message));
+        }
+    }
+    problems.sort();
+    (scanned.entries.len(), problems)
+}
+
+/// Why a comment points at nothing its board has, or `None` when it does.
+fn pointing_problem(board: &Board, comment: &Comment) -> Option<String> {
+    let id = comment.flow.as_str();
+    let Some(flow) = board.flow(id) else {
+        let known: Vec<&str> = board.flows.iter().map(|f| f.id.as_str()).collect();
+        return Some(format!(
+            "flow {id} is not a flow of this board (its flows: {})",
+            or_none(&known, "none")
+        ));
+    };
+    let Pin::Screen {
+        screen,
+        width,
+        theme,
+        ..
+    } = &comment.pin
+    else {
+        return None;
+    };
+    let ours: Vec<&Frame> = flow
+        .frames
+        .iter()
+        .filter(|f| f.screen == screen.as_str())
+        .collect();
+    if ours.is_empty() {
+        let mut shown: Vec<&str> = flow.frames.iter().map(|f| f.screen.as_str()).collect();
+        shown.dedup();
+        return Some(format!(
+            "the flow {id} shows no frame of {screen} (it shows: {})",
+            or_none(&shown, "no screen")
+        ));
+    }
+    let wide: Vec<&&Frame> = ours
+        .iter()
+        .filter(|f| f.width == Some(width.get()))
+        .collect();
+    if wide.is_empty() {
+        let widths: Vec<String> = ours
+            .iter()
+            .filter_map(|f| f.width.map(|w| w.to_string()))
+            .collect();
+        let widths: Vec<&str> = widths.iter().map(String::as_str).collect();
+        return Some(format!(
+            "no frame of {screen} in the flow {id} is {} wide (its widths: {})",
+            width.get(),
+            or_none(&widths, "none")
+        ));
+    }
+    if !wide.iter().any(|f| f.theme == Some(*theme)) {
+        return Some(format!(
+            "no frame of {screen} at {} in the flow {id} is pinned to the {theme} theme",
+            width.get()
+        ));
+    }
+    None
+}
+
+fn or_none(items: &[&str], none: &str) -> String {
+    if items.is_empty() {
+        none.to_owned()
+    } else {
+        items.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    const BOARD: &str = r#"<section class="board-flow" id="running">
+<iframe data-pin="light" src="../screens/run.html#pin-light" width="1280"></iframe>
+<iframe data-pin="dark" src="../screens/run.html#pin-dark" width="1280"></iframe>
+<iframe data-pin="dark" src="../screens/run.html#pin-dark" width="802"></iframe>
+</section><section class="board-flow" id="idle"><iframe data-pin="light" src="../screens/idle.html#pin-light" width="1280"></iframe></section>"#;
+
+    fn comment(id: u32, flow: &str, screen: &str, width: &str, theme: &str) -> String {
+        format!(
+            r#"{{"id":{id},"status":"open","flow":"{flow}","screen":{screen},"width":{width},"theme":{theme},"x":1,"y":2,"target":"","target_text":"","text":"t","at":"2026-12-01T14:20:05Z","replies":[]}}"#
+        )
+    }
+
+    fn design(files: &[(&str, &str)]) -> TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("p/boards")).unwrap();
+        fs::write(dir.path().join("p/boards/b.html"), BOARD).unwrap();
+        for (name, text) in files {
+            let path = dir.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        dir
+    }
+
+    fn problems(files: &[(&str, &str)]) -> Vec<String> {
+        let dir = design(files);
+        check(&Design::open(dir.path()).unwrap())
+            .unwrap()
+            .problems
+            .iter()
+            .map(Problem::to_string)
+            .collect()
+    }
+
+    fn file(lines: &[String]) -> String {
+        lines.iter().map(|l| format!("{l}\n")).collect()
+    }
+
+    #[test]
+    fn a_tree_with_no_comments_and_a_tree_of_good_ones_have_no_problems() {
+        assert!(problems(&[]).is_empty());
+        let good = file(&[
+            comment(1, "running", r#""run.html""#, "1280", r#""light""#),
+            comment(2, "running", r#""run.html""#, "802", r#""dark""#),
+            comment(3, "idle", "null", "null", "null"),
+        ]);
+        assert!(problems(&[("p/comments/b.jsonl", &good)]).is_empty());
+        let dir = design(&[("p/comments/b.jsonl", &good)]);
+        let report = check(&Design::open(dir.path()).unwrap()).unwrap();
+        assert_eq!((report.files, report.comments), (1, 3));
+    }
+
+    #[test]
+    fn a_line_that_does_not_parse_is_a_problem_with_its_line() {
+        let text = format!("{}\nnot json\n", comment(1, "idle", "null", "null", "null"));
+        let found = problems(&[("p/comments/b.jsonl", &text)]);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].starts_with("p/comments/b.jsonl:2: [comment] this line is not valid JSON")
+        );
+    }
+
+    #[test]
+    fn a_number_used_twice_is_a_problem() {
+        let line = comment(1, "idle", "null", "null", "null");
+        let found = problems(&[("p/comments/b.jsonl", &file(&[line.clone(), line]))]);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].contains(":2: [comment] id 1 is already used on line 1"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_file_for_a_board_that_does_not_exist_is_a_problem() {
+        let text = file(&[comment(1, "idle", "null", "null", "null")]);
+        let found = problems(&[("p/comments/gone.jsonl", &text)]);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].contains("there is no board p/boards/gone.html"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_flow_the_board_does_not_have_is_a_problem() {
+        let text = file(&[comment(1, "nope", "null", "null", "null")]);
+        let found = problems(&[("p/comments/b.jsonl", &text)]);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].contains("flow nope is not a flow of this board (its flows: running, idle)")
+        );
+    }
+
+    #[test]
+    fn a_screen_width_or_theme_that_no_frame_of_the_flow_has_is_a_problem() {
+        let text = file(&[
+            comment(1, "running", r#""idle.html""#, "1280", r#""light""#),
+            comment(2, "running", r#""run.html""#, "999", r#""light""#),
+            comment(3, "running", r#""run.html""#, "802", r#""light""#),
+            comment(4, "idle", r#""run.html""#, "1280", r#""light""#),
+        ]);
+        let found = problems(&[("p/comments/b.jsonl", &text)]);
+        assert_eq!(found.len(), 4, "{found:#?}");
+        assert!(
+            found[0].contains(":1:")
+                && found[0].contains("shows no frame of idle.html (it shows: run.html")
+        );
+        assert!(
+            found[1].contains(":2:")
+                && found[1].contains("is 999 wide (its widths: 1280, 1280, 802)")
+        );
+        assert!(
+            found[2].contains(":3:")
+                && found[2].contains("at 802 in the flow running is pinned to the light theme")
+        );
+        assert!(
+            found[3].contains(":4:")
+                && found[3].contains("shows no frame of run.html (it shows: idle.html)")
+        );
+    }
+
+    #[test]
+    fn a_file_named_outside_the_rules_is_a_problem_and_a_temporary_file_is_not_looked_at() {
+        let text = file(&[comment(1, "idle", "null", "null", "null")]);
+        let found = problems(&[
+            ("p/comments/Bad_Name.jsonl", &text),
+            ("p/comments/.b.jsonl.1-1.tmp", "garbage"),
+        ]);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].starts_with("p/comments/Bad_Name.jsonl:1:"));
+    }
+}
