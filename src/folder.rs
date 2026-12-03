@@ -7,9 +7,41 @@
 //! the settings name is one more output of its emitter.
 
 use crate::generate::{Emitter, Request};
-use crate::settings::{Fault, Settings};
+use crate::names::ProductName;
+use crate::settings::{Fault, ProductSettings, Settings};
 use clap::ValueEnum;
 use std::path::{Path, PathBuf};
+
+/// Where the files of a design folder `dir` are written, as a path to join a name to: `dir`
+/// itself, and nothing for `.`, so that a report says where a file is from where the person
+/// stands.
+pub fn base(dir: &Path) -> PathBuf {
+    if dir == Path::new(".") {
+        PathBuf::new()
+    } else {
+        dir.to_path_buf()
+    }
+}
+
+/// The request of the product `name`, in the design folder whose paths start with `base`.
+pub fn request(base: &Path, name: &ProductName, product: &ProductSettings) -> Request {
+    let folder = base.join(name.as_str());
+    let source = format!("{name}.tokens.json");
+    let own = Emitter::value_variants()
+        .iter()
+        .map(|emitter| (*emitter, folder.join(emitter.file())));
+    let copies = product.copies.iter().flat_map(|(emitter, paths)| {
+        paths
+            .iter()
+            .map(|path| (*emitter, base.join(path.as_path())))
+    });
+    Request {
+        source: folder.join(&source),
+        named_as: Some(Path::new(name.as_str()).join(&source)),
+        outputs: own.chain(copies).collect(),
+        chrome: vec![folder],
+    }
+}
 
 /// The requests of every product of the design folder `dir`, in the order of the products' names.
 /// A path is `dir` joined to the name, so that a report says where a file is from where the person
@@ -18,31 +50,12 @@ pub fn requests(dir: &Path, settings: &Settings) -> Result<Vec<Request>, Fault> 
     if settings.products.is_empty() {
         return Err(Fault::NoProducts);
     }
-    let base = if dir == Path::new(".") {
-        PathBuf::new()
-    } else {
-        dir.to_path_buf()
-    };
-    let mut requests = Vec::new();
-    for (name, product) in &settings.products {
-        let folder = base.join(name.as_str());
-        let source = format!("{name}.tokens.json");
-        let own = Emitter::value_variants()
-            .iter()
-            .map(|emitter| (*emitter, folder.join(emitter.file())));
-        let copies = product.copies.iter().flat_map(|(emitter, paths)| {
-            paths
-                .iter()
-                .map(|path| (*emitter, base.join(path.as_path())))
-        });
-        requests.push(Request {
-            source: folder.join(&source),
-            named_as: Some(Path::new(name.as_str()).join(&source)),
-            outputs: own.chain(copies).collect(),
-            chrome: vec![folder],
-        });
-    }
-    Ok(requests)
+    let base = base(dir);
+    Ok(settings
+        .products
+        .iter()
+        .map(|(name, product)| request(&base, name, product))
+        .collect())
 }
 
 #[cfg(test)]

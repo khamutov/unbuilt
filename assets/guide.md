@@ -16,6 +16,8 @@ prefix = "al-"
 
 The first key is optional. It names the release that draws the folder. `unbuilt generate` and `unbuilt check` then exit 2 as any other release, and the message gives the command that installs the right one. Run that command. Do not change the key to fit the binary you have.
 
+To start another product in the folder, run `unbuilt init . NAME`, with `--prefix` for a class prefix other than the first two letters of the name and a dash. It writes the example's pages under the new name, writes the generated files, and adds the product to `unbuilt.toml`. It never overwrites. The pages still draw the example's screens, so replace them.
+
 A product has four layers:
 
 1. **Tokens.** `<product>/<product>.tokens.json` names every color, length, shadow and text style. `unbuilt generate` turns it into CSS.

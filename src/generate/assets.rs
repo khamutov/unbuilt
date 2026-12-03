@@ -31,7 +31,7 @@ impl Asset {
     }
 
     /// The file as the binary embeds it, with no header.
-    fn embedded(self) -> &'static str {
+    pub(crate) fn embedded(self) -> &'static str {
         match self {
             Asset::SiteCss => include_str!("../../assets/site.css"),
             Asset::BoardCss => include_str!("../../assets/board.css"),

@@ -1,6 +1,6 @@
 # The design folder
 
-A design folder holds `unbuilt.toml` and one folder for each product. Every command of unbuilt takes the design folder, or a file in it, as an argument. The example design folder is [`examples/`](../examples/).
+A design folder holds `unbuilt.toml` and one folder for each product. Every command of unbuilt takes the design folder, or a file in it, as an argument. The example design folder is [`examples/`](../examples/). `unbuilt init DIR PRODUCT` starts a product of your own from it. See [start a design folder](how-to.md#start-a-design-folder).
 
 ## Layout
 
@@ -80,6 +80,8 @@ prefix = "al-"
 | `prefix` | A string in a product table. Required. | What every class starts with in a stylesheet that a person writes in a folder under the product, such as `components/` or `screens/`. See the rule [`prefix`](check.md#prefix). An empty prefix is refused. |
 | `[product.<folder>.copies]` | A table in a product table. Optional. | Extra files that `generate` writes. See [copies](#copies). |
 
+`unbuilt init` writes a file like this one for a new design folder, with the release that is running, an empty `forbid`, and the new product. In a folder that has the file, it adds the product's table at the end and keeps the rest.
+
 `unbuilt check` refuses a key that it does not read, at any level. It exits with 2 when `unbuilt.toml` is missing or refused, and when the products and the tables differ:
 
 ```
@@ -150,6 +152,8 @@ Each family of class names has one owner.
 | `ub-text-` | `site.css` | The text styles of the tool's own pages. |
 
 `site.css` also defines a few plain classes that the index and the token pages use, such as `lede`, `note`, `toc`, `layers` and `layer-wide`. The tool's three files take their colors, lengths and fonts from their own `--ub-` custom properties, so a product's tokens do not change the look of the header, the sheet or a board.
+
+`unbuilt init` takes the prefix for a new product from `--prefix`. Without it, the prefix is the first two letters of the name and a dash, where a digit or a dash in the name is skipped, so `acme-web` gets `ac-` and `9acme` gets `ac-`. A name with one letter gets that letter and a dash, and a name with no letter needs `--prefix`. It refuses a prefix that is not words of lower-case letters and digits that each end with a dash, such as `Ac-`, `ac` and `ac--`. It also refuses a prefix that a class of the tool starts with, such as `ub-`, `site-` and `layer-`, and a prefix that begins with `board-`, `site-`, `spec-`, `text-` or `ub-text-`, so that a class of the product never meets one of the tool's.
 
 A stage is the box on a component page that holds a specimen. The example writes it as `<div class="spec-stage al-app text-body-m">`, where `al-app` is the example's stand-in for the app's body. These modifiers of `spec-stage` are in `site.css`:
 

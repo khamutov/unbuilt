@@ -290,6 +290,17 @@ pub fn plan_all(requests: &[Request]) -> Result<Plan, Failure> {
 /// stale when not. A folder that a file needs is made.
 pub fn settle(plan: &Plan, write: bool) -> Result<Vec<(PathBuf, Outcome)>, Failure> {
     let mut done = Vec::new();
+    settle_into(plan, write, &mut done)?;
+    Ok(done)
+}
+
+/// `settle`, with the files it has dealt with kept in `done` even when a later file fails, so that
+/// a caller can say which files a run wrote before it stopped.
+pub fn settle_into(
+    plan: &Plan,
+    write: bool,
+    done: &mut Vec<(PathBuf, Outcome)>,
+) -> Result<(), Failure> {
     for file in &plan.files {
         let current = match fs::read(&file.path) {
             Ok(bytes) => Some(bytes),
@@ -320,7 +331,7 @@ pub fn settle(plan: &Plan, write: bool) -> Result<Vec<(PathBuf, Outcome)>, Failu
         };
         done.push((file.path.clone(), outcome));
     }
-    Ok(done)
+    Ok(())
 }
 
 fn read_text(path: &Path) -> Result<String, Failure> {
@@ -365,8 +376,13 @@ fn product_name(source: &Path) -> String {
         .file_name()
         .and_then(OsStr::to_str)
         .unwrap_or_default();
-    let stem = file.strip_suffix(".tokens.json").unwrap_or(file);
-    let mut chars = stem.chars();
+    display_name(file.strip_suffix(".tokens.json").unwrap_or(file))
+}
+
+/// The name of a product as its pages say it: the folder `almanac` is `Almanac`, and `acme-web`
+/// is `Acme-web`.
+pub fn display_name(name: &str) -> String {
+    let mut chars = name.chars();
     match chars.next() {
         Some(first) => first
             .to_uppercase()
@@ -458,6 +474,19 @@ mod tests {
             ("plain.json", "Plain.json"),
         ] {
             assert_eq!(product_name(Path::new(file)), product, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_product_is_named_in_its_pages_with_a_capital_and_the_rest_as_it_is_in_lower_case() {
+        for (name, shown) in [
+            ("almanac", "Almanac"),
+            ("acme-web2", "Acme-web2"),
+            ("9acme", "9acme"),
+            ("b", "B"),
+            ("", ""),
+        ] {
+            assert_eq!(display_name(name), shown, "{name:?}");
         }
     }
 

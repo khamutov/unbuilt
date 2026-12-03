@@ -1,13 +1,15 @@
-//! The command line: `unbuilt generate` writes the files that come from the token sources, `unbuilt
-//! check` holds the pages and stylesheets to their rules, `unbuilt serve` serves the folder, and
-//! `unbuilt comments ...` lists the comments of the boards, answers them and checks the files, and
-//! `unbuilt guide` prints the instructions for a coding agent. Every command writes its answer to
-//! the writers it is given, so the whole of it runs in a test without a process.
+//! The command line: `unbuilt init` starts a product from the example, `unbuilt generate` writes the
+//! files that come from the token sources, `unbuilt check` holds the pages and stylesheets to
+//! their rules, `unbuilt serve` serves the folder, and `unbuilt comments ...` lists the comments of
+//! the boards, answers them and checks the files, and `unbuilt guide` prints the instructions for
+//! a coding agent. Every command writes its answer to the writers it is given, so the whole of it
+//! runs in a test without a process.
 
 use crate::check::{Problem, check, locate};
 use crate::comments::{Author, Comment, CommentFile, Op, Pin, Status, Text, apply};
 use crate::folder;
 use crate::generate::{self, Emitter, Outcome, Request};
+use crate::init::{self, prefix::Prefix};
 use crate::lint;
 use crate::names::{BoardName, ProductName};
 use crate::paths::{Design, Found, Place};
@@ -30,6 +32,26 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Start a product in the design folder from the example, and write its generated files.
+    ///
+    /// It writes the example's token source, components, screens, boards and index under
+    /// DIR/PRODUCT with the example's names changed to the product's, then does what `unbuilt
+    /// generate DIR` does for that product. DIR is made when it is not there. Its unbuilt.toml is
+    /// made too, or, when there is one, ends with a new [product.PRODUCT] table and keeps every
+    /// other byte. It never overwrites, and it writes nothing when it refuses.
+    ///
+    /// The new pages still draw the example's calendar screens. Replace them with your own.
+    Init {
+        /// The design folder, such as design. Use . for the folder you are in.
+        dir: PathBuf,
+        /// The product's name, which is also its folder: lower-case letters, digits and dashes.
+        #[arg(value_parser = product)]
+        product: ProductName,
+        /// What every class of the product starts with, such as ac-. By default it is the first two
+        /// letters of the name and a dash.
+        #[arg(long)]
+        prefix: Option<Prefix>,
+    },
     /// Write the files that come from the token sources, or with --check say which are stale.
     ///
     /// Given a design folder, which holds unbuilt.toml, it writes everything for every product that
@@ -159,6 +181,11 @@ where
         }
     };
     match cli.command {
+        Command::Init {
+            dir,
+            product,
+            prefix,
+        } => start(&dir, &product, prefix, out, err),
         Command::Generate {
             target,
             outputs,
@@ -173,6 +200,14 @@ where
             0
         }
     }
+}
+
+fn product(text: &str) -> Result<ProductName, String> {
+    ProductName::parse(text).map_err(|_| {
+        "a product name is lower-case letters, digits and dashes, starts with a letter or a \
+         digit, and is at most 64 long"
+            .to_owned()
+    })
 }
 
 fn output(text: &str) -> Result<(Emitter, PathBuf), String> {
@@ -196,6 +231,70 @@ fn output(text: &str) -> Result<(Emitter, PathBuf), String> {
             "{name} is not an emitter, the emitters are {}",
             emitters()
         )),
+    }
+}
+
+/// Exits 0 when the product is started, and 2 when the prefix cannot be chosen, `init` refuses the
+/// folder or `unbuilt.toml`, or a file cannot be written. Every refusal writes nothing. A write
+/// that fails after others succeeded says which files are there.
+fn start(
+    dir: &Path,
+    product: &ProductName,
+    prefix: Option<Prefix>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let prefix = match prefix.map_or_else(|| Prefix::default_for(product), Ok) {
+        Ok(prefix) => prefix,
+        Err(error) => {
+            writeln!(
+                err,
+                "error: {error}. Give one with --prefix, such as --prefix ac-"
+            )
+            .ok();
+            return 2;
+        }
+    };
+    let plan = match init::plan(dir, product, &prefix) {
+        Ok(plan) => plan,
+        Err(refused) => {
+            writeln!(err, "error: {refused}").ok();
+            writeln!(err, "Nothing was written.").ok();
+            return 2;
+        }
+    };
+    match init::apply(&plan) {
+        Ok(written) => {
+            for path in &written {
+                writeln!(out, "wrote    {}", path.display()).ok();
+            }
+            writeln!(
+                out,
+                "Started the product {product}. Its pages still draw the example's calendar \
+                 screens, and you replace them with yours. Run `unbuilt serve {}` to see them, and \
+                 `unbuilt guide` to read the method.",
+                quote(&dir.display().to_string())
+            )
+            .ok();
+            0
+        }
+        Err(stopped) => {
+            writeln!(err, "error: {}", stopped.failure).ok();
+            if stopped.written.is_empty() {
+                writeln!(err, "No file was written.").ok();
+            } else {
+                writeln!(
+                    err,
+                    "These files were written before it failed, and they are still there:"
+                )
+                .ok();
+                for path in &stopped.written {
+                    writeln!(err, "  {}", path.display()).ok();
+                }
+                writeln!(err, "Delete them, and run `unbuilt init` again.").ok();
+            }
+            2
+        }
     }
 }
 

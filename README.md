@@ -44,10 +44,20 @@ unbuilt serve .
 
 `unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt generate . --check` prints `current` before each generated file and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open a board from the Screens section of that page to pan, zoom and pin comments. The picker at the top of the panel at the left of a board goes to the other board.
 
+## Start your own
+
+```sh
+unbuilt init design acme
+unbuilt serve design
+```
+
+`unbuilt init design acme` writes a starting product, `design/acme/`, from the example, and the `design/unbuilt.toml` that names it. Its pages still draw the example's calendar screens under your product's name, and you replace them with your own. See [start a design folder](docs/how-to.md#start-a-design-folder).
+
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `unbuilt init DIR PRODUCT [--prefix PREFIX]` | Starts a product from the example, in the design folder `DIR`. It writes the hand-written files under `DIR/PRODUCT` with the example's names changed to the product's, writes the generated files, and makes `DIR/unbuilt.toml` or adds the product at the end of the one that is there. It never overwrites, and it writes nothing when it refuses. |
 | `unbuilt generate DIR [--check]` | Reads `DIR/unbuilt.toml` and writes everything for every product it names: the CSS and the token pages from the token source, the header of every page, the three files of the tool, and the copies. With `--check` it writes nothing and exits with 1 when a file is stale. |
 | `unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--check]` | The low-level form, for one token source and the files you name. See [the command line](docs/tokens.md#the-command-line). |
 | `unbuilt check DIR` | Prints each page or stylesheet that breaks a rule, and exits with 1 when there is one. |

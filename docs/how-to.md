@@ -4,49 +4,35 @@ Each guide runs its commands from the design folder, `design/` in your repositor
 
 The guides run `unbuilt generate .` after a change to a token, a page or the folder. It reads `unbuilt.toml` and writes every file that comes from the token sources, and the header of every page. Add `--check` to see the stale files without writing them. It needs no script, because the folder holds the arguments. [The command line](tokens.md#the-command-line) describes the low-level form, for a layout that this one does not fit.
 
-## Start a design folder by copying the example
+## Start a design folder
 
-You need unbuilt [installed](../README.md#install), a clone of its repository, and a git repository for your product.
+You need unbuilt [installed](../README.md#install) and a git repository for your product. The binary holds the example, so you need no clone of unbuilt.
 
-1. From the root of your repository, copy the example into it:
-
-	```sh
-	cp -R path/to/unbuilt/examples design
-	```
-
-2. Give the product folder and the token source your product's name. The name of the source names the product in the header of every page.
+1. From the root of your repository, start the product `acme` in a folder named `design`:
 
 	```sh
-	mv design/almanac design/acme
-	mv design/acme/almanac.tokens.json design/acme/acme.tokens.json
+	unbuilt init design acme
 	```
 
-3. Write `design/unbuilt.toml`. Set `unbuilt` to the release that `unbuilt --version` prints, so that every contributor runs the same one. In `forbid`, list the paths that lead to your app, so that no page reaches into it.
+	It writes `design/acme/` from the example, with `acme` where the example says `almanac`, `Acme` where it says `Almanac`, and `ac-` where its classes start with `al-`. It then writes the generated files, as `unbuilt generate design` does, and `design/unbuilt.toml`. It prints a line for each file it wrote.
 
-	```toml
-	unbuilt = "0.3.0"
-	forbid = ["../app"]
+	The class prefix is the first two letters of the name and a dash. Give another with `--prefix`, as in `--prefix web-`. A prefix is words of lower-case letters and digits that each end with a dash. `unbuilt init` refuses one that starts a class of the tool, such as `site-` or `text-`. See [class names](design-folder.md#class-names).
 
-	[product.acme]
-	prefix = "ac-"
-	```
+	`unbuilt init` never overwrites. When `design/acme` is there, or `design/unbuilt.toml` names `acme` already, it stops and writes nothing.
 
-4. Replace the example's class prefix, `al-`, with yours in every page and stylesheet:
-
-	```sh
-	find design/acme \( -name '*.html' -o -name '*.css' \) -exec perl -pi -e 's/(?<![\w-])al-/ac-/g' {} +
-	```
-
-5. Go to `design/` and run `unbuilt generate .`. It rewrites the generated files, whose first line names the new source, and the header of every page.
-6. Run the check. It prints a line that starts with `ok:`.
+2. Go to `design/` and run both checks. The first prints a line that starts with `ok:`. The second exits with 0.
 
 	```sh
 	unbuilt check .
+	unbuilt generate . --check
 	```
 
-7. Run `unbuilt serve .` and open the address it prints.
+3. Run `unbuilt serve .` and open the address it prints.
+4. Open `design/unbuilt.toml`. It names the release that `unbuilt --version` prints, so that every contributor runs the same one. In `forbid`, list the paths that lead to your app, so that no page reaches into it, as in `forbid = ["../app"]`. It starts empty.
 
-You now have a working design folder that still draws Almanac. Change the title and the text of `acme/index.html`, then replace the tokens, the components, the screens and the boards with your own, using the guides below. Delete a page you do not need, and remove its link from the index.
+You now have a working design folder that still draws the example's calendar screens under your product's name. Change the title and the text of `acme/index.html`, then replace the tokens, the components, the screens and the boards with your own, using the guides below. Delete a page you do not need, and remove its link from the index.
+
+To add a second product, run `unbuilt init design acme-web --prefix aw-`. `acme-web` would get `ac-` by default, the prefix of `acme`, and `unbuilt init` refuses a prefix that another product of the file has. When `design/unbuilt.toml` is there, `unbuilt init` adds a `[product.acme-web]` table at its end and keeps every other byte of the file. It refuses a file that is not valid for this release of unbuilt, and a file that names another release.
 
 ## Add a component
 
