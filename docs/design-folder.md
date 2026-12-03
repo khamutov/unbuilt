@@ -65,7 +65,7 @@ The header holds the title, `<Product> design`, which links `index.html`. It hol
 `unbuilt.toml` sits at the root of the design folder. This is the example's file:
 
 ```toml
-unbuilt = "0.3.0"
+unbuilt = "0.4.0"
 forbid = ["almanac/app", "../app"]
 
 [product.almanac]
@@ -127,13 +127,13 @@ Two outputs that write one file with different text stop the run with exit code 
 Two releases of unbuilt can write different bytes from the same source, and `generate --check` compares bytes. The `unbuilt` key says which release draws the folder:
 
 ```toml
-unbuilt = "0.3.0"
+unbuilt = "0.4.0"
 ```
 
-The value is three numbers, as `unbuilt --version` prints them. Nothing else is accepted. A range, `v0.3.0` and a pre-release such as `0.3.0-rc.1` are refused. A command that reads `unbuilt.toml`, which is `unbuilt check DIR` and `unbuilt generate DIR`, refuses to run when the key is there and is not the release that is running. It writes nothing, exits with 2, and names both releases, the file, and the way to install the one the file wants:
+The value is three numbers, as `unbuilt --version` prints them. Nothing else is accepted. A range, `v0.4.0` and a pre-release such as `0.4.0-rc.1` are refused. A command that reads `unbuilt.toml`, which is `unbuilt check DIR` and `unbuilt generate DIR`, refuses to run when the key is there and is not the release that is running. It writes nothing, exits with 2, and names both releases, the file, and the way to install the one the file wants:
 
 ```
-error: ./unbuilt.toml draws this folder with unbuilt 0.4.0, and this is unbuilt 0.3.0. Install the release the file names: cargo install --git https://github.com/khamutov/unbuilt --tag v0.4.0 --locked
+error: ./unbuilt.toml draws this folder with unbuilt 0.5.0, and this is unbuilt 0.4.0. Install the release the file names: cargo install --git https://github.com/khamutov/unbuilt --tag v0.5.0 --locked
 ```
 
 The release is judged before the rest of the file, so a folder drawn by a later release that has keys this one does not read gets this message and not `unknown field`. With no `unbuilt` key nothing is checked. To move the folder to a new release, install it, set the key, run `unbuilt generate DIR`, and commit the result.
