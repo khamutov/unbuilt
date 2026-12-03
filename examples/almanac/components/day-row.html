@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day row - Almanac design</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="day-row.css">
+</head>
+<body class="ub-text-body-m">
+<!-- chrome:begin (written by unbuilt generate, so edit nothing between the markers) -->
+<header class="site-header">
+<a class="site-title ub-text-title-s" href="../index.html">Almanac design</a>
+<nav class="ub-text-label-m"><a href="../raw.html">Raw tokens</a><a href="../semantic.html">Semantic tokens</a><a href="../index.html#components" aria-current="page">Components</a><a href="../index.html#screens">Screens</a></nav>
+<div class="site-switch ub-text-label-s" role="radiogroup" aria-labelledby="theme-name"><span class="site-switch__name" id="theme-name">Theme</span><span class="site-switch__options"><input class="site-switch__input" type="radio" name="theme" id="theme-system" checked><label class="site-switch__option" for="theme-system">System</label><input class="site-switch__input" type="radio" name="theme" id="theme-light"><label class="site-switch__option" for="theme-light">Light</label><input class="site-switch__input" type="radio" name="theme" id="theme-dark"><label class="site-switch__option" for="theme-dark">Dark</label></span></div>
+</header>
+<!-- chrome:end -->
+<main>
+<h1 class="ub-text-title-l">Day row</h1>
+<p class="lede">One day of the month in a list: its date, its note, and the one thing to do about it. The place of a note that is not there is drawn with a dashed edge.</p>
+
+<section id="states">
+<h2 class="ub-text-title-m">States</h2>
+<p class="note ub-text-body-s">A row has a date, a note or the place for one, and at the right a flag and an action. A rule at the left edge marks today in blue and a late day in rust, and the flag says it in words as well.</p>
+<div class="spec-grid">
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<ul class="al-days">
+<li class="al-day">
+<time class="al-day__date" datetime="2027-03-02"><span class="al-day__number text-title-m">2</span><span class="al-day__weekday text-label-s al-caps">Tue</span></time>
+<p class="al-day__note text-body-m"><span class="al-day__mark" aria-hidden="true"></span>Rain all day. Fixed the bike light.</p>
+<div class="al-day__side"><a class="al-day__action text-label-m" href="#">Edit</a></div>
+</li>
+</ul>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">With a note.</span> A green square before the note says it is written. The action is Edit.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<ul class="al-days">
+<li class="al-day">
+<time class="al-day__date" datetime="2027-03-12"><span class="al-day__number text-title-m">12</span><span class="al-day__weekday text-label-s al-caps">Fri</span></time>
+<p class="al-day__none text-body-m">No note yet.</p>
+</li>
+</ul>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Without a note.</span> A day that is not due. It has no action, because its day has not come.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<ul class="al-days">
+<li class="al-day al-day--today">
+<time class="al-day__date" datetime="2027-03-10"><span class="al-day__number text-title-m">10</span><span class="al-day__weekday text-label-s al-caps">Wed</span></time>
+<p class="al-day__none text-body-m">Nothing written yet.</p>
+<div class="al-day__side"><span class="al-day__flag text-label-s al-caps">Today</span><a class="al-day__action text-label-m" href="#">Write</a></div>
+</li>
+</ul>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Today, no note.</span> A sunken ground and a blue rule.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<ul class="al-days">
+<li class="al-day al-day--today">
+<time class="al-day__date" datetime="2027-03-10"><span class="al-day__number text-title-m">10</span><span class="al-day__weekday text-label-s al-caps">Wed</span></time>
+<p class="al-day__note text-body-m"><span class="al-day__mark" aria-hidden="true"></span>Booked the dentist. Walked home.</p>
+<div class="al-day__side"><span class="al-day__flag text-label-s al-caps">Today</span><a class="al-day__action text-label-m" href="#">Edit</a></div>
+</li>
+</ul>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Today, with a note.</span> The same row, with the note in place of the dashed box.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<ul class="al-days">
+<li class="al-day al-day--late">
+<time class="al-day__date" datetime="2027-03-04"><span class="al-day__number text-title-m">4</span><span class="al-day__weekday text-label-s al-caps">Thu</span></time>
+<p class="al-day__none text-body-m">No note. It was due.</p>
+<div class="al-day__side"><span class="al-day__flag text-label-s al-caps">Late</span><a class="al-day__action text-label-m" href="#">Write</a></div>
+</li>
+</ul>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Late.</span> A day before today with no note. The dashed box, the flag and the rule are rust.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--phone al-app text-body-m">
+<ul class="al-days">
+<li class="al-day">
+<time class="al-day__date" datetime="2027-03-02"><span class="al-day__number text-title-m">2</span><span class="al-day__weekday text-label-s al-caps">Tue</span></time>
+<p class="al-day__note text-body-m"><span class="al-day__mark" aria-hidden="true"></span>Rain all day. Fixed the bike light, then sorted the shelf in the hall and found the spare key.</p>
+<div class="al-day__side"><a class="al-day__action text-label-m" href="#">Edit</a></div>
+</li>
+<li class="al-day al-day--late">
+<time class="al-day__date" datetime="2027-03-04"><span class="al-day__number text-title-m">4</span><span class="al-day__weekday text-label-s al-caps">Thu</span></time>
+<p class="al-day__none text-body-m">No note. It was due.</p>
+<div class="al-day__side"><span class="al-day__flag text-label-s al-caps">Late</span><a class="al-day__action text-label-m" href="#">Write</a></div>
+</li>
+</ul>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Phone.</span> 392px wide. A note takes the width of the row and wraps, and the flag and the action go under it.</figcaption>
+</figure>
+
+</div>
+</section>
+</main>
+</body>
+</html>

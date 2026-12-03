@@ -1,0 +1,55 @@
+.al-topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--top-bar-height);
+  padding: 6px var(--content-padding-x);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+/* The brand and an empty end take the room that the month leaves in equal halves, so the month sits in the middle. */
+.al-topbar::after {
+  content: "";
+  flex: 1 1 0;
+}
+
+.al-topbar__brand {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.al-topbar__mark {
+  flex: none;
+  color: var(--text-link);
+}
+
+.al-topbar__month {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.al-topbar__name {
+  min-width: 14ch;
+  text-align: center;
+}
+
+/* Narrow, there is no room to centre the month, so it goes to the far end and the brand takes what is left. */
+@container al-app (max-width: 599px) {
+  .al-topbar {
+    padding-inline: 16px;
+    gap: 12px;
+  }
+
+  .al-topbar::after {
+    display: none;
+  }
+
+  .al-topbar__name {
+    min-width: 12ch;
+  }
+}

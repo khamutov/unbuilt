@@ -1,0 +1,56 @@
+.al-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 16px;
+  background: var(--border-line);
+  color: var(--bg-surface);
+  border: 1px solid var(--border-line);
+  border-radius: var(--card-radius);
+  white-space: nowrap;
+}
+
+.al-button:hover:not(:disabled),
+.al-button.al-is-hover {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+}
+
+.al-button--quiet {
+  background: transparent;
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.al-button--quiet:hover:not(:disabled),
+.al-button--quiet.al-is-hover {
+  background: var(--bg-sunken);
+  color: var(--text-primary);
+  border-color: var(--border-line);
+}
+
+/* A dashed edge is what is not there yet: a button that has nothing to do. */
+.al-button:disabled {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  cursor: not-allowed;
+}
+
+.al-button--icon {
+  width: 36px;
+  padding: 0;
+}
+
+/* A thumb needs 44px. */
+@container al-app (max-width: 599px) {
+  .al-button {
+    min-height: 44px;
+  }
+
+  .al-button--icon {
+    width: 44px;
+  }
+}

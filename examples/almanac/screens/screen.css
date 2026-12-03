@@ -1,0 +1,78 @@
+/* What a screen holds that is in no component: its body, the column of content, the head of a page, the way back, the card of an
+   empty month and the link under a list. A screen is one window of the app, so its body is the app's body and the width of the
+   window is the width that the breakpoints of every component measure. */
+.al-screen {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg-page);
+  background-image: linear-gradient(var(--bg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.al-page {
+  display: block;
+  width: 100%;
+  max-width: calc(var(--content-max-width) + 2 * var(--content-padding-x));
+  margin: 0 auto;
+  padding: 32px var(--content-padding-x) 56px;
+}
+
+.al-pagehead {
+  margin-bottom: 24px;
+}
+
+.al-pagehead__line {
+  margin-top: 4px;
+  color: var(--text-secondary);
+}
+
+.al-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 20px;
+  color: var(--text-link);
+}
+
+.al-back:hover {
+  text-decoration: underline;
+}
+
+/* The first run of a month, with the dashed edge of what is not there yet. */
+.al-card {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 24px;
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--card-radius);
+}
+
+.al-card__text {
+  max-width: 60ch;
+  color: var(--text-secondary);
+}
+
+.al-more {
+  margin-top: 16px;
+}
+
+.al-more a {
+  color: var(--text-link);
+}
+
+.al-more a:hover {
+  text-decoration: underline;
+}
+
+@container al-app (max-width: 599px) {
+  .al-page {
+    padding: 24px 16px 40px;
+  }
+
+  .al-card {
+    padding: 20px 16px;
+  }
+}

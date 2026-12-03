@@ -1,0 +1,57 @@
+.al-field {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--card-radius);
+  box-shadow: var(--shadow-sheet);
+}
+
+.al-field__input {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  background: var(--bg-page);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--card-radius);
+  resize: vertical;
+}
+
+.al-field__input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+/* Empty, the field has the dashed edge of what is not there yet. */
+.al-field__input:placeholder-shown {
+  border-style: dashed;
+}
+
+.al-field--saved .al-field__input {
+  border-color: var(--border-default);
+}
+
+.al-field__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.al-field__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  color: var(--text-secondary);
+}
+
+.al-field__saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--status-done);
+}

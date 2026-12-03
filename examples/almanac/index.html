@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Almanac design</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="ub-text-body-m">
+<!-- chrome:begin (written by unbuilt generate, so edit nothing between the markers) -->
+<header class="site-header">
+<a class="site-title ub-text-title-s" href="index.html">Almanac design</a>
+<nav class="ub-text-label-m"><a href="raw.html">Raw tokens</a><a href="semantic.html">Semantic tokens</a><a href="index.html#components">Components</a><a href="index.html#screens">Screens</a></nav>
+<div class="site-switch ub-text-label-s" role="radiogroup" aria-labelledby="theme-name"><span class="site-switch__name" id="theme-name">Theme</span><span class="site-switch__options"><input class="site-switch__input" type="radio" name="theme" id="theme-system" checked><label class="site-switch__option" for="theme-system">System</label><input class="site-switch__input" type="radio" name="theme" id="theme-light"><label class="site-switch__option" for="theme-light">Light</label><input class="site-switch__input" type="radio" name="theme" id="theme-dark"><label class="site-switch__option" for="theme-dark">Dark</label></span></div>
+</header>
+<!-- chrome:end -->
+<main>
+<h1 class="ub-text-title-l">Almanac design</h1>
+<p class="lede">Almanac is a made-up app that keeps one short note for each day of a month. This folder is the example design of unbuilt: the tokens, four components, three screens and one board of an app that does not exist, drawn as static HTML and CSS. Nothing here is built from anything else, and the tool's tests keep it current.</p>
+<div class="layers">
+<section id="raw">
+<h2 class="ub-text-title-m">Raw tokens</h2>
+<p>The palette, the type scale and the sizes, each value named once.</p>
+<p><a href="raw.html">Open the raw tokens</a></p>
+</section>
+<section id="semantic">
+<h2 class="ub-text-title-m">Semantic tokens</h2>
+<p>What the app names, with a light and a dark value. Each one aliases a raw token.</p>
+<p><a href="semantic.html">Open the semantic tokens</a></p>
+</section>
+<section id="components" class="layer-wide">
+<h2 class="ub-text-title-m">Components</h2>
+<p>Pieces built from tokens. Each page draws every state of a component as it is meant to look.</p>
+<ul class="toc">
+<li><a class="ub-text-title-s" href="components/button.html">Button</a><span class="ub-text-body-s">The filled button, the quiet button and the square one with a drawing, each with hover, focus and disabled.</span></li>
+<li><a class="ub-text-title-s" href="components/day-row.html">Day row</a><span class="ub-text-body-s">One day of the month with its note: with a note, without one, today, and late.</span></li>
+<li><a class="ub-text-title-s" href="components/note-field.html">Note field</a><span class="ub-text-body-s">The field where a day's note is written, with its counter and Save: empty, filled and saved.</span></li>
+<li><a class="ub-text-title-s" href="components/top-bar.html">Top bar</a><span class="ub-text-body-s">The app's name, the month, and the two buttons that step to the month before and after.</span></li>
+</ul>
+</section>
+<section id="screens" class="layer-wide">
+<h2 class="ub-text-title-m">Screens</h2>
+<p>Whole windows of the app, built from the components. A board lays the screens out at a wide window and a phone, in the light theme and in the dark one. Each screen is a page of its own that opens full-window.</p>
+<ul class="toc">
+<li><a class="ub-text-title-s" href="boards/month.html">Month</a><span class="ub-text-body-s">A month with notes, a new month with none, and one day open to write in.</span></li>
+</ul>
+</section>
+</div>
+</main>
+</body>
+</html>

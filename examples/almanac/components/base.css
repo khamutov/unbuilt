@@ -1,0 +1,66 @@
+/* What the app's body and its reset do, held under .al-app so that they cannot touch the page around a specimen. A screen is
+   one .al-app and a specimen has one for each stage. Its width stands in for the window's: the breakpoints of every component
+   are container queries on it, so a wide window and a phone are drawn on one page. */
+.al-app {
+  container: al-app / inline-size;
+}
+
+/* Where, so that a specimen's stage can take another ground. */
+:where(.al-app) {
+  background: var(--bg-page);
+  color: var(--text-primary);
+}
+
+:where(.al-app),
+:where(.al-app) *,
+:where(.al-app) *::before,
+:where(.al-app) *::after {
+  box-sizing: border-box;
+}
+
+:where(.al-app) :where(h1, h2, p, ul) {
+  margin: 0;
+}
+
+:where(.al-app) :where(ul) {
+  padding: 0;
+  list-style: none;
+}
+
+:where(.al-app) :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+
+:where(.al-app) :where(button, textarea) {
+  font: inherit;
+  color: inherit;
+}
+
+:where(.al-app) :where(button) {
+  cursor: pointer;
+}
+
+/* A specimen cannot be focused, so .al-is-focus draws what :focus-visible draws. */
+:where(.al-app) :focus-visible,
+:where(.al-app) .al-is-focus {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
+
+.al-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A label of the small type is set in capitals, which the type style does not say. */
+.al-caps {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}

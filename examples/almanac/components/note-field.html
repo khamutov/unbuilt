@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note field - Almanac design</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="button.css">
+<link rel="stylesheet" href="note-field.css">
+</head>
+<body class="ub-text-body-m">
+<!-- chrome:begin (written by unbuilt generate, so edit nothing between the markers) -->
+<header class="site-header">
+<a class="site-title ub-text-title-s" href="../index.html">Almanac design</a>
+<nav class="ub-text-label-m"><a href="../raw.html">Raw tokens</a><a href="../semantic.html">Semantic tokens</a><a href="../index.html#components" aria-current="page">Components</a><a href="../index.html#screens">Screens</a></nav>
+<div class="site-switch ub-text-label-s" role="radiogroup" aria-labelledby="theme-name"><span class="site-switch__name" id="theme-name">Theme</span><span class="site-switch__options"><input class="site-switch__input" type="radio" name="theme" id="theme-system" checked><label class="site-switch__option" for="theme-system">System</label><input class="site-switch__input" type="radio" name="theme" id="theme-light"><label class="site-switch__option" for="theme-light">Light</label><input class="site-switch__input" type="radio" name="theme" id="theme-dark"><label class="site-switch__option" for="theme-dark">Dark</label></span></div>
+</header>
+<!-- chrome:end -->
+<main>
+<h1 class="ub-text-title-l">Note field</h1>
+<p class="lede">Where a person writes the note of one day, with the button that saves it. A note is one short line of at most 140 characters, and a counter says how much is left.</p>
+
+<section id="states">
+<h2 class="ub-text-title-m">States</h2>
+<p class="note ub-text-body-s">The field is dashed while it is empty, and Save has nothing to do. Once a note is written, the edge turns solid and Save can be pressed. After Save the edge goes quiet, the field says Saved, and Save has nothing to do again.</p>
+<div class="spec-grid">
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<div class="al-field">
+<label class="text-label-m" for="note-empty">Note for Monday, 1 March</label>
+<textarea class="al-field__input text-body-m" id="note-empty" rows="3" maxlength="140" placeholder="One short line about the day."></textarea>
+<div class="al-field__foot">
+<p class="al-field__info text-mono-s">0 of 140</p>
+<button class="al-button text-label-m" type="button" disabled>Save</button>
+</div>
+</div>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Empty.</span> A dashed edge, the hint inside, and Save disabled.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<div class="al-field">
+<label class="text-label-m" for="note-filled">Note for Monday, 1 March</label>
+<textarea class="al-field__input al-is-focus text-body-m" id="note-filled" rows="3" maxlength="140" placeholder="One short line about the day.">First note in the book. A cold, clear morning, and the kettle was the loudest thing.</textarea>
+<div class="al-field__foot">
+<p class="al-field__info text-mono-s">84 of 140</p>
+<button class="al-button text-label-m" type="button">Save</button>
+</div>
+</div>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Filled.</span> A solid edge and the focus ring, because the person is writing in it. Save is the filled button.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--tablet al-app text-body-m">
+<div class="al-field al-field--saved">
+<label class="text-label-m" for="note-saved">Note for Monday, 1 March</label>
+<textarea class="al-field__input text-body-m" id="note-saved" rows="3" maxlength="140" placeholder="One short line about the day.">First note in the book. A cold, clear morning, and the kettle was the loudest thing.</textarea>
+<div class="al-field__foot">
+<div class="al-field__info">
+<p class="text-mono-s">84 of 140</p>
+<p class="al-field__saved text-label-s al-caps"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m2 6.5 2.5 2.5L10 3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Saved</p>
+</div>
+<button class="al-button text-label-m" type="button" disabled>Save</button>
+</div>
+</div>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Saved.</span> The edge is the quiet one, a green check and the word Saved sit by the counter, and Save is disabled.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--phone al-app text-body-m">
+<div class="al-field">
+<label class="text-label-m" for="note-phone">Note for Monday, 1 March</label>
+<textarea class="al-field__input text-body-m" id="note-phone" rows="3" maxlength="140" placeholder="One short line about the day.">First note in the book. A cold, clear morning, and the kettle was the loudest thing.</textarea>
+<div class="al-field__foot">
+<p class="al-field__info text-mono-s">84 of 140</p>
+<button class="al-button text-label-m" type="button">Save</button>
+</div>
+</div>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Phone.</span> 392px wide. The field fills the width and Save is 44px high.</figcaption>
+</figure>
+
+</div>
+</section>
+</main>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Button - Almanac design</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="button.css">
+</head>
+<body class="ub-text-body-m">
+<!-- chrome:begin (written by unbuilt generate, so edit nothing between the markers) -->
+<header class="site-header">
+<a class="site-title ub-text-title-s" href="../index.html">Almanac design</a>
+<nav class="ub-text-label-m"><a href="../raw.html">Raw tokens</a><a href="../semantic.html">Semantic tokens</a><a href="../index.html#components" aria-current="page">Components</a><a href="../index.html#screens">Screens</a></nav>
+<div class="site-switch ub-text-label-s" role="radiogroup" aria-labelledby="theme-name"><span class="site-switch__name" id="theme-name">Theme</span><span class="site-switch__options"><input class="site-switch__input" type="radio" name="theme" id="theme-system" checked><label class="site-switch__option" for="theme-system">System</label><input class="site-switch__input" type="radio" name="theme" id="theme-light"><label class="site-switch__option" for="theme-light">Light</label><input class="site-switch__input" type="radio" name="theme" id="theme-dark"><label class="site-switch__option" for="theme-dark">Dark</label></span></div>
+</header>
+<!-- chrome:end -->
+<main>
+<h1 class="ub-text-title-l">Button</h1>
+<p class="lede">The control for one action. The filled button is for the action a screen is about, and there is one of it in view. The quiet button is for the others. A button that has nothing to do has a dashed edge.</p>
+
+<section id="filled">
+<h2 class="ub-text-title-m">Filled</h2>
+<p class="note ub-text-body-s">Blue ground, the surface color for the label. Hover turns the ground to the ink color.</p>
+<div class="spec-grid">
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button text-label-m" type="button">Save</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Default.</span></figcaption>
+</figure>
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-is-hover text-label-m" type="button">Save</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Hover.</span> Forced by <code>al-is-hover</code>, because a still page has no pointer.</figcaption>
+</figure>
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-is-focus text-label-m" type="button">Save</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Focus.</span> A 2px ring in the link color, 2px outside the edge. Forced by <code>al-is-focus</code>.</figcaption>
+</figure>
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button text-label-m" type="button" disabled>Save</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Disabled.</span> No ground and a dashed edge. The <code>disabled</code> attribute draws it.</figcaption>
+</figure>
+
+</div>
+</section>
+
+<section id="quiet">
+<h2 class="ub-text-title-m">Quiet</h2>
+<p class="note ub-text-body-s">No ground, the ink color for the label and a solid edge. Hover sinks the ground and turns the edge blue.</p>
+<div class="spec-grid">
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-button--quiet text-label-m" type="button">Cancel</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Default.</span></figcaption>
+</figure>
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-button--quiet al-is-hover text-label-m" type="button">Cancel</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Hover.</span></figcaption>
+</figure>
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-button--quiet al-is-focus text-label-m" type="button">Cancel</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Focus.</span></figcaption>
+</figure>
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-button--quiet text-label-m" type="button" disabled>Cancel</button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Disabled.</span> The same dashed edge as the filled button.</figcaption>
+</figure>
+
+</div>
+</section>
+
+<section id="icon">
+<h2 class="ub-text-title-m">Icon only</h2>
+<p class="note ub-text-body-s">A square quiet button with a drawing and no word. It carries its name in <code>aria-label</code>.</p>
+<div class="spec-grid">
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-button--quiet al-button--icon" type="button" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Previous.</span> 36px square. On a window under 600px it is 44px, and so is every button, because a thumb needs it.</figcaption>
+</figure>
+
+<figure class="spec-cell">
+<div class="spec-stage spec-stage--surface al-app text-body-m">
+<button class="al-button al-button--quiet al-button--icon" type="button" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Next.</span></figcaption>
+</figure>
+
+</div>
+</section>
+</main>
+</body>
+</html>

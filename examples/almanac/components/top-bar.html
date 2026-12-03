@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top bar - Almanac design</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="button.css">
+<link rel="stylesheet" href="top-bar.css">
+</head>
+<body class="ub-text-body-m">
+<!-- chrome:begin (written by unbuilt generate, so edit nothing between the markers) -->
+<header class="site-header">
+<a class="site-title ub-text-title-s" href="../index.html">Almanac design</a>
+<nav class="ub-text-label-m"><a href="../raw.html">Raw tokens</a><a href="../semantic.html">Semantic tokens</a><a href="../index.html#components" aria-current="page">Components</a><a href="../index.html#screens">Screens</a></nav>
+<div class="site-switch ub-text-label-s" role="radiogroup" aria-labelledby="theme-name"><span class="site-switch__name" id="theme-name">Theme</span><span class="site-switch__options"><input class="site-switch__input" type="radio" name="theme" id="theme-system" checked><label class="site-switch__option" for="theme-system">System</label><input class="site-switch__input" type="radio" name="theme" id="theme-light"><label class="site-switch__option" for="theme-light">Light</label><input class="site-switch__input" type="radio" name="theme" id="theme-dark"><label class="site-switch__option" for="theme-dark">Dark</label></span></div>
+</header>
+<!-- chrome:end -->
+<main>
+<h1 class="ub-text-title-l">Top bar</h1>
+<p class="lede">The bar at the top of every screen. It names the app, shows the month that is open, and has the two buttons that step to the month before and the month after.</p>
+
+<section id="states">
+<h2 class="ub-text-title-m">States</h2>
+<p class="note ub-text-body-s">The bar is 56px high and has the surface ground with a strong edge under it. The month stays in the middle while the window is wide, and the bar tightens under 600px.</p>
+<div class="spec-grid">
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--flush al-app text-body-m">
+<header class="al-topbar">
+<a class="al-topbar__brand text-title-s" href="#"><svg class="al-topbar__mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M2.5 4.5h15v13h-15zM2.5 8.5h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Almanac</a>
+<div class="al-topbar__month">
+<button class="al-button al-button--quiet al-button--icon" type="button" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+<p class="al-topbar__name text-title-s">March 2027</p>
+<button class="al-button al-button--quiet al-button--icon" type="button" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+</div>
+</header>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Wide.</span> The brand at the left, the month in the middle, and room at the right that stays empty.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--flush spec-stage--phone al-app text-body-m">
+<header class="al-topbar">
+<a class="al-topbar__brand text-title-s" href="#"><svg class="al-topbar__mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M2.5 4.5h15v13h-15zM2.5 8.5h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Almanac</a>
+<div class="al-topbar__month">
+<button class="al-button al-button--quiet al-button--icon" type="button" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+<p class="al-topbar__name text-title-s">March 2027</p>
+<button class="al-button al-button--quiet al-button--icon" type="button" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+</div>
+</header>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Phone.</span> 392px wide. The two step buttons are 44px.</figcaption>
+</figure>
+
+<figure class="spec-cell spec-cell--wide">
+<div class="spec-stage spec-stage--flush spec-stage--phone al-app text-body-m">
+<header class="al-topbar">
+<a class="al-topbar__brand text-title-s" href="#"><svg class="al-topbar__mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M2.5 4.5h15v13h-15zM2.5 8.5h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Almanac</a>
+<div class="al-topbar__month">
+<button class="al-button al-button--quiet al-button--icon" type="button" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+<p class="al-topbar__name text-title-s">March 2027</p>
+<button class="al-button al-button--quiet al-button--icon al-is-focus" type="button" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+</div>
+</header>
+</div>
+<figcaption class="spec-caption ub-text-body-s"><span class="spec-caption__name ub-text-label-m">Focus.</span> The ring sits on the button that has focus, here the next month.</figcaption>
+</figure>
+
+</div>
+</section>
+</main>
+</body>
+</html>

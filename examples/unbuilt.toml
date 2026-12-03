@@ -1,0 +1,4 @@
+forbid = ["almanac/app", "../app"]
+
+[product.almanac]
+prefix = "al-"
