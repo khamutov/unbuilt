@@ -19,6 +19,15 @@ cargo install --git https://github.com/khamutov/unbuilt --locked
 
 It needs Rust 1.89 or later.
 
+A project that checks generated files byte for byte should pin a release, so that every contributor runs the same one. Add the tag, and a folder of the project to install into:
+
+```sh
+cargo install --git https://github.com/khamutov/unbuilt --tag v0.2.0 --locked --root .tool
+.tool/bin/unbuilt --version
+```
+
+`--version` prints `unbuilt 0.2.0`.
+
 ## Try the example
 
 The repository holds an example design folder for Almanac, a made-up app that keeps one note for each day of a month.
