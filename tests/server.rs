@@ -7,12 +7,14 @@ use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
+use unbuilt::live::MAX_STREAMS;
 use unbuilt::paths::Design;
 use unbuilt::server::{Running, Server};
 use unbuilt::stamp::Stamp;
 
 const MARKER: &str = "zq-secret-marker-41";
 
+#[derive(Debug)]
 struct Reply {
     status: u16,
     headers: Vec<(String, String)>,
@@ -172,7 +174,16 @@ impl Call {
     }
 }
 
+/// A server that sends each file as it is, which is what most of these tests are about.
 fn start(tree: &Tree) -> Running {
+    Server::bind(Design::open(&tree.path()).unwrap(), 0)
+        .unwrap()
+        .reload(false)
+        .spawn()
+}
+
+/// A server that streams the changes of the folder and adds its script to HTML pages.
+fn start_live(tree: &Tree) -> Running {
     Server::bind(Design::open(&tree.path()).unwrap(), 0)
         .unwrap()
         .spawn()
@@ -1050,4 +1061,488 @@ fn a_malformed_request_gets_a_400_or_no_answer_and_the_server_goes_on() {
     stream.write_all(huge.as_bytes()).unwrap();
     assert_eq!(read_reply(&mut stream).status, 431);
     assert_eq!(get(port, "/almanac/index.html").status, 200);
+}
+
+// --- live updates ---
+
+/// Longer than any wait needs, so that a loaded machine is slow and not wrong. A test that waits
+/// for this long has failed.
+const LONG: Duration = Duration::from_secs(10);
+
+/// An open stream whose head has been read and checked.
+struct Events {
+    stream: TcpStream,
+    /// Bytes after the head that no whole event has used yet.
+    pending: Vec<u8>,
+}
+
+enum Next {
+    Paths(Vec<String>),
+    Closed,
+    Quiet,
+}
+
+fn open_events(port: u16) -> Events {
+    try_events(call(port, "GET", "/__changes")).unwrap()
+}
+
+/// The stream, or the whole refusal when the server did not open one.
+fn try_events(request: Call) -> Result<Events, Reply> {
+    let mut stream = connect(request.port);
+    stream.write_all(&request.bytes()).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let deadline = Instant::now() + LONG;
+    let mut data = Vec::new();
+    let split = loop {
+        if let Some(at) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at;
+        }
+        assert!(Instant::now() < deadline, "no head: {data:?}");
+        let mut chunk = [0u8; 1024];
+        match stream.read(&mut chunk) {
+            Ok(0) => panic!(
+                "closed before the head: {:?}",
+                String::from_utf8_lossy(&data)
+            ),
+            Ok(n) => data.extend_from_slice(&chunk[..n]),
+            Err(_) => {}
+        }
+    };
+    let head = String::from_utf8_lossy(&data[..split]).into_owned();
+    if !head.starts_with("HTTP/1.1 200 OK\r\n") {
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        let mut again = data.clone();
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest).ok();
+        again.extend_from_slice(&rest);
+        return Err(parse_reply(&again));
+    }
+    let lower = format!("{head}\r\n").to_ascii_lowercase();
+    assert!(
+        lower.contains("\r\ncontent-type: text/event-stream\r\n"),
+        "{head}"
+    );
+    assert!(lower.contains("\r\ncache-control: no-store\r\n"), "{head}");
+    assert!(lower.contains("\r\nconnection: close\r\n"), "{head}");
+    assert!(!lower.contains("content-length"), "{head}");
+    assert!(!lower.contains("access-control-"), "{head}");
+    Ok(Events {
+        stream,
+        pending: data[split + 4..].to_vec(),
+    })
+}
+
+fn parse_reply(data: &[u8]) -> Reply {
+    let split = data.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8_lossy(&data[..split]).into_owned();
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .unwrap()
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    Reply {
+        status,
+        headers: lines
+            .map(|l| {
+                let (k, v) = l.split_once(": ").unwrap();
+                (k.to_owned(), v.to_owned())
+            })
+            .collect(),
+        body: data[split + 4..].to_vec(),
+    }
+}
+
+impl Events {
+    /// The next event that holds paths, within `within`. Comment lines and the `retry` line are
+    /// not events.
+    fn next(&mut self, within: Duration) -> Next {
+        let deadline = Instant::now() + within;
+        loop {
+            while let Some(at) = self.pending.windows(2).position(|w| w == b"\n\n") {
+                let frame: Vec<u8> = self.pending.drain(..at + 2).collect();
+                let text = String::from_utf8(frame).unwrap();
+                let data: Vec<&str> = text
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("data: "))
+                    .collect();
+                if data.is_empty() {
+                    continue;
+                }
+                assert_eq!(data.len(), 1, "one line of data: {text:?}");
+                let json: Value = serde_json::from_str(data[0]).unwrap();
+                let paths = json["paths"]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("no paths in {text:?}"))
+                    .iter()
+                    .map(|p| p.as_str().unwrap().to_owned())
+                    .collect();
+                return Next::Paths(paths);
+            }
+            if Instant::now() >= deadline {
+                return Next::Quiet;
+            }
+            let mut chunk = [0u8; 4096];
+            match self.stream.read(&mut chunk) {
+                Ok(0) => return Next::Closed,
+                Ok(n) => self.pending.extend_from_slice(&chunk[..n]),
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        || error.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(_) => return Next::Closed,
+            }
+        }
+    }
+
+    /// The paths of the next event, which must come within `LONG`.
+    fn paths(&mut self) -> Vec<String> {
+        match self.next(LONG) {
+            Next::Paths(paths) => paths,
+            Next::Closed => panic!("the stream closed, and no event came"),
+            Next::Quiet => panic!("no event came within {LONG:?}"),
+        }
+    }
+
+    fn no_event_within(&mut self, within: Duration) {
+        match self.next(within) {
+            Next::Quiet => {}
+            Next::Paths(paths) => panic!("an event came that should not have: {paths:?}"),
+            Next::Closed => panic!("the stream closed"),
+        }
+    }
+
+    /// Whether the server closes the stream within `within`.
+    fn closes_within(&mut self, within: Duration) -> bool {
+        matches!(self.next(within), Next::Closed)
+    }
+}
+
+#[test]
+fn a_stream_names_the_path_of_a_file_that_is_added_changed_renamed_in_or_deleted() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let mut events = open_events(server.port());
+
+    tree.put("almanac/screens/new.html", "<p>new</p>");
+    assert_eq!(events.paths(), ["almanac/screens/new.html"], "added");
+
+    tree.put("almanac/screens/new.html", "<p>new and longer</p>");
+    assert_eq!(events.paths(), ["almanac/screens/new.html"], "changed");
+
+    tree.put("almanac/screens/new.html", "<p>new and Longer</p>");
+    assert_eq!(
+        events.paths(),
+        ["almanac/screens/new.html"],
+        "rewritten with the same length"
+    );
+
+    let staged = tree.base().join("staged.html");
+    std::fs::write(&staged, "<p>staged</p>").unwrap();
+    std::fs::rename(&staged, tree.path().join("almanac/screens/renamed.html")).unwrap();
+    assert_eq!(
+        events.paths(),
+        ["almanac/screens/renamed.html"],
+        "renamed in"
+    );
+
+    std::fs::write(&staged, "<p>replaces the index</p>").unwrap();
+    std::fs::rename(&staged, tree.path().join("almanac/index.html")).unwrap();
+    assert_eq!(
+        events.paths(),
+        ["almanac/index.html"],
+        "renamed over a file"
+    );
+
+    std::fs::remove_file(tree.path().join("almanac/screens/new.html")).unwrap();
+    assert_eq!(events.paths(), ["almanac/screens/new.html"], "deleted");
+    events.no_event_within(Duration::from_millis(400));
+}
+
+#[test]
+fn writes_in_a_burst_arrive_as_one_event_that_names_them_all() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let mut events = open_events(server.port());
+    let names: Vec<String> = (0..6).map(|n| format!("almanac/burst-{n}.css")).collect();
+    // The writes last longer than one poll, so a server that announced at the first walk to see a
+    // change would split them.
+    for name in &names {
+        tree.put(name, "a { margin: 0 }");
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    assert_eq!(events.paths(), names);
+    events.no_event_within(Duration::from_millis(500));
+}
+
+#[test]
+fn a_file_or_folder_whose_name_starts_with_a_dot_makes_no_event() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let mut events = open_events(server.port());
+    tree.put(".hidden.css", "x");
+    tree.put("almanac/.cache/x.css", "x");
+    tree.put("almanac/screens/.swap.html.tmp", "x");
+    tree.put("almanac/visible.css", "x");
+    assert_eq!(
+        events.paths(),
+        ["almanac/visible.css"],
+        "the dot files are not named, in this event or one before it"
+    );
+}
+
+#[test]
+fn a_comment_saved_through_the_endpoint_is_a_change_of_its_file_and_of_no_temporary_one() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let mut events = open_events(server.port());
+    let reply = post(
+        server.port(),
+        "/__comments/almanac/demo",
+        &json!({"op": "resolve", "id": 1}),
+    )
+    .send();
+    assert_eq!(reply.status, 200);
+    assert_eq!(events.paths(), ["almanac/comments/demo.jsonl"]);
+}
+
+#[test]
+fn the_stream_has_the_refusals_of_every_other_address() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let port = server.port();
+    for host in [
+        format!("{MARKER}.example"),
+        format!("{MARKER}.example:{port}"),
+        "127.0.0.1".to_owned(),
+        format!("127.0.0.1:{}", port.wrapping_add(1)),
+        format!("0.0.0.0:{port}"),
+        String::new(),
+    ] {
+        let refused = try_events(call(port, "GET", "/__changes").with("Host", &host))
+            .err()
+            .unwrap_or_else(|| panic!("a stream opened for Host {host:?}"));
+        assert_eq!(refused.status, 403, "Host {host:?}");
+        assert!(!refused.text().contains(MARKER));
+    }
+    let none = try_events(call(port, "GET", "/__changes").without("Host"))
+        .err()
+        .unwrap();
+    assert_eq!(none.status, 403);
+    for origin in [
+        "http://evil.example",
+        "null",
+        "http://127.0.0.1",
+        &format!("http://127.0.0.1:{}", port.wrapping_add(1)),
+    ] {
+        let refused = try_events(call(port, "GET", "/__changes").header("Origin", origin))
+            .err()
+            .unwrap_or_else(|| panic!("a stream opened for Origin {origin:?}"));
+        assert_eq!(refused.status, 403, "Origin {origin}");
+        assert_eq!(
+            refused.json()["error"],
+            "this endpoint answers only the design's own page"
+        );
+    }
+    for origin in [
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ] {
+        let own = call(port, "GET", "/__changes").header("Origin", &origin);
+        assert!(try_events(own).is_ok(), "the page's own Origin {origin}");
+    }
+    for method in ["POST", "PUT", "DELETE", "OPTIONS", "PATCH"] {
+        let reply = call(port, method, "/__changes").send();
+        assert_eq!(reply.status, 405, "{method}");
+        assert_eq!(reply.header("allow"), Some("GET, HEAD"), "{method}");
+    }
+    let head = call(port, "HEAD", "/__changes").send();
+    assert_eq!(head.status, 200);
+    assert_eq!(head.header("content-type"), Some("text/event-stream"));
+    assert!(head.body.is_empty());
+    for path in ["/__changes/", "/__changes/x", "/__changes.js", "/__change"] {
+        assert_eq!(get(port, path).status, 404, "{path}");
+    }
+    for host in [format!("localhost:{port}"), format!("LocalHost:{port}")] {
+        assert!(try_events(call(port, "GET", "/__changes?x=1").with("Host", &host)).is_ok());
+    }
+}
+
+#[test]
+fn a_client_past_the_limit_is_told_503_and_files_are_still_served_and_a_closed_stream_frees_a_place()
+ {
+    let tree = tree();
+    let server = start_live(&tree);
+    let port = server.port();
+    let mut held: Vec<Events> = (0..MAX_STREAMS).map(|_| open_events(port)).collect();
+
+    let refused = try_events(call(port, "GET", "/__changes")).err().unwrap();
+    assert_eq!(refused.status, 503);
+    assert_eq!(refused.header("content-type"), Some("application/json"));
+    assert!(
+        refused.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("listening")
+    );
+
+    for _ in 0..20 {
+        assert_eq!(get(port, "/almanac/index.html").status, 200);
+    }
+    tree.put("almanac/late.css", "x");
+    for events in &mut held {
+        assert_eq!(
+            events.paths(),
+            ["almanac/late.css"],
+            "every stream hears it"
+        );
+    }
+
+    drop(held.pop());
+    let deadline = Instant::now() + LONG;
+    loop {
+        match try_events(call(port, "GET", "/__changes")) {
+            Ok(_) => break,
+            Err(refused) => {
+                assert_eq!(refused.status, 503);
+                assert!(
+                    Instant::now() < deadline,
+                    "the place of the stream that was closed is never free"
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_server_with_open_streams_stops_at_once_and_ends_them() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let mut streams: Vec<Events> = (0..3).map(|_| open_events(server.port())).collect();
+    let started = Instant::now();
+    drop(server);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "stopping took {:?}",
+        started.elapsed()
+    );
+    for events in &mut streams {
+        assert!(events.closes_within(LONG), "a stream stayed open");
+    }
+}
+
+#[test]
+fn a_page_that_reloads_does_not_leave_streams_behind() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let port = server.port();
+    for _ in 0..(MAX_STREAMS * 3) {
+        let deadline = Instant::now() + LONG;
+        loop {
+            match try_events(call(port, "GET", "/__changes")) {
+                Ok(events) => break drop(events),
+                Err(_) => {
+                    assert!(Instant::now() < deadline, "streams stay behind");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+}
+
+const SCRIPT_OPEN: &str = "<script>";
+
+#[test]
+fn a_live_server_adds_its_script_to_html_and_to_nothing_else() {
+    let tree = tree();
+    tree.put("almanac/a.css", "a { content: '</body>' }");
+    tree.put("almanac/a.js", "let end = '</body>';");
+    tree.put("almanac/a.json", "{\"x\": \"</body>\"}");
+    tree.put("almanac/a.svg", "<svg>\n</body></svg>");
+    tree.put("almanac/shell.htm", "<p>htm</p>");
+    let live = start_live(&tree);
+    let plain = start(&tree);
+
+    for path in [
+        "/almanac/boards/demo.html",
+        "/almanac/index.html",
+        "/almanac/shell.htm",
+    ] {
+        let (before, after) = (get(plain.port(), path), get(live.port(), path));
+        assert_eq!(before.status, 200);
+        assert_eq!(after.status, 200);
+        assert_eq!(
+            after.header("content-type"),
+            before.header("content-type"),
+            "{path}"
+        );
+        let (page, injected) = (before.text(), after.text());
+        assert_eq!(injected.matches(SCRIPT_OPEN).count(), 1, "{path}");
+        assert!(!page.contains(SCRIPT_OPEN), "{path}");
+        assert_eq!(
+            after.header("content-length"),
+            Some(after.body.len().to_string().as_str()),
+            "the length counts the script: {path}"
+        );
+        let head = call(live.port(), "HEAD", path).send();
+        assert_eq!(
+            head.header("content-length"),
+            after.header("content-length")
+        );
+        assert!(head.body.is_empty());
+        let at = injected.find(SCRIPT_OPEN).unwrap();
+        let end = injected.find("</script>\n").unwrap() + "</script>\n".len();
+        assert_eq!(
+            format!("{}{}", &injected[..at], &injected[end..]),
+            page,
+            "the page is the file with the script put in: {path}"
+        );
+        assert!(injected[at..end].contains("unbuilt:change"));
+    }
+    let board = get(live.port(), "/almanac/boards/demo.html").text();
+    assert!(
+        board.find(SCRIPT_OPEN).unwrap() < board.rfind("</body>").unwrap(),
+        "before the end of the body"
+    );
+    let index = get(live.port(), "/almanac/index.html").text();
+    assert!(
+        index.starts_with("<p>index</p><script>"),
+        "a page with no body ends with it"
+    );
+
+    for path in [
+        "/almanac/a.css",
+        "/almanac/a.js",
+        "/almanac/a.json",
+        "/almanac/a.svg",
+        "/almanac/comments/demo.jsonl",
+        "/almanac/nothing.html",
+        "/almanac",
+        "/favicon.ico",
+    ] {
+        let (before, after) = (get(plain.port(), path), get(live.port(), path));
+        assert_eq!(after.status, before.status, "{path}");
+        assert_eq!(after.body, before.body, "{path}");
+        assert_eq!(after.headers, before.headers, "{path}");
+    }
+}
+
+#[test]
+fn with_reload_off_there_is_no_stream_and_no_script() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let refused = get(port, "/__changes");
+    assert_eq!(refused.status, 404);
+    assert_eq!(refused.json()["error"], "there is no such file");
+    for path in ["/almanac/index.html", "/almanac/boards/demo.html"] {
+        assert!(!get(port, path).text().contains(SCRIPT_OPEN), "{path}");
+    }
+    assert_eq!(get(port, "/almanac/index.html").text(), "<p>index</p>");
+    assert_eq!(get(port, "/almanac/boards/demo.html").text(), common::BOARD);
 }

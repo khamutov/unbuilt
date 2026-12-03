@@ -42,7 +42,7 @@ To learn what exists, read `<product>/tokens.css` for the custom properties and 
 1. Edit the token source, a page or a stylesheet.
 2. Run the generate command below.
 3. Run `unbuilt check .`. Fix every problem line it prints, then go back to step 2. Stop when it prints a line that starts with `ok:`.
-4. Look at what you changed. `unbuilt serve .` prints an address, such as `http://127.0.0.1:8765/almanac/`, and serves until it is stopped. Run it in the background, open the page in a browser if you have one, look in the light and the dark theme, and stop the server when you are done.
+4. Look at what you changed. `unbuilt serve .` prints an address, such as `http://127.0.0.1:8765/almanac/`, and serves until it is stopped. Run it in the background, open the page in a browser if you have one, look in the light and the dark theme, and stop the server when you are done. A page that is open shows each change you make, so there is no reload to ask for.
 5. Commit the source and the generated files together.
 
 ### The generate command

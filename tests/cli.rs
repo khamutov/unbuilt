@@ -3,8 +3,12 @@
 mod common;
 
 use common::{OPEN, RESOLVED, Tree, snapshot, tree};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 use unbuilt::cli::run;
 
 struct Ran {
@@ -318,6 +322,95 @@ fn serve_exits_2_for_a_folder_that_is_not_one_and_1_for_a_port_it_cannot_listen_
         ran.err
     );
     assert_eq!(ran.out, "");
+}
+
+/// A running `unbuilt serve`, stopped when it goes out of scope.
+struct Serving {
+    child: Child,
+    port: u16,
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
+}
+
+fn serving(folder: &str, flags: &[&str]) -> Serving {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_unbuilt"))
+        .args(["serve", folder, "0"])
+        .args(flags)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        BufReader::new(stdout).read_line(&mut line).ok();
+        sender.send(line).ok();
+    });
+    let mut serving = Serving { child, port: 0 };
+    let line = receiver
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or_else(|_| panic!("serve printed no address"));
+    serving.port = line
+        .trim()
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|port| port.parse().ok())
+        .unwrap_or_else(|| panic!("not an address: {line:?}"));
+    serving
+}
+
+/// The whole answer to one request, head and body together.
+fn ask(port: u16, method: &str, path: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).unwrap();
+    String::from_utf8(answer).unwrap()
+}
+
+#[test]
+fn serve_updates_open_pages_unless_it_is_told_not_to_with_no_reload() {
+    let tree = tree();
+    let folder = dir(tree.path());
+
+    let live = serving(&folder, &[]);
+    let page = ask(live.port, "GET", "/almanac/boards/demo.html");
+    assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+    assert!(page.contains("<script>") && page.contains("unbuilt:change"));
+    let stream = ask(live.port, "HEAD", "/__changes");
+    assert!(stream.starts_with("HTTP/1.1 200 OK"), "{stream}");
+    assert!(stream.contains("Content-Type: text/event-stream"));
+
+    let plain = serving(&folder, &["--no-reload"]);
+    let page = ask(plain.port, "GET", "/almanac/boards/demo.html");
+    assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+    assert!(page.ends_with(common::BOARD), "the file as it is");
+    assert!(!page.contains("<script"));
+    let stream = ask(plain.port, "GET", "/__changes");
+    assert!(stream.starts_with("HTTP/1.1 404 Not Found"), "{stream}");
+
+    let missing = Command::new(env!("CARGO_BIN_EXE_unbuilt"))
+        .args(["serve", "--no-reload", &dir(tree.path().join("missing"))])
+        .output()
+        .unwrap();
+    assert_eq!(
+        missing.status.code(),
+        Some(2),
+        "the flag may come before the folder"
+    );
 }
 
 #[test]

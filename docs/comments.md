@@ -70,7 +70,7 @@ A text is trimmed before it is checked. A resolve of a resolved comment, and a r
 
 Only `unbuilt serve` has the endpoint. It listens on 127.0.0.1 and serves the design folder as static files. It answers every request with `Cache-Control: no-store`, so a reload shows what is on disk.
 
-`unbuilt serve DIR` exits with 2 when `DIR` is not a folder, and with 1 when it cannot listen on the port, as when another program holds it. Otherwise it serves until you stop it.
+`unbuilt serve DIR [PORT] [--no-reload]` exits with 2 when `DIR` is not a folder, and with 1 when it cannot listen on the port, as when another program holds it. Otherwise it serves until you stop it. With `--no-reload` it serves each file as it is, as [live updates](#live-updates) says.
 
 ### Reading
 
@@ -121,6 +121,33 @@ curl -sS -X POST http://127.0.0.1:8765/__comments/almanac/month \
 	-d '{"op":"add","flow":"month-notes","screen":"month-notes.html","width":1280,"theme":"dark","x":120,"y":340,"text":"Make the Edit link bigger"}'
 ```
 
+### Live updates
+
+Open pages show a change to the design folder. This part of the server serves the pages and does not touch the comments. `--no-reload` turns all of it off: the server then adds nothing to a page, and `/__changes` is no file, so it answers 404.
+
+**The stream.** `GET /__changes` answers 200 with `Content-Type: text/event-stream` and keeps the connection open. Each event is one line of JSON that names the paths that changed, from the design folder, with `/` between the names, in order:
+
+```
+data: {"paths":["acme/screens/home.html","acme/tokens.css"]}
+```
+
+A file that was added, changed or removed is a changed path. One event holds every path that changed since the one before, so a build that writes a hundred files sends one event. The stream also sends `retry: 1000`, which tells a client to ask again a second after the server closes it, and a comment line, `: keep-alive`, after 15 seconds of silence. A `HEAD` answers 200 with the type and no events.
+
+**How a change is found.** A thread walks the design folder about seven times a second and compares each file's path, modification time and length with the walk before. It sends an event when the folder has been still for a moment, and at least once a second while it keeps changing, so a page sees a change within about half a second. These are the limits of that:
+
+- A name that starts with a dot is skipped, in a file or a folder, as the server serves none.
+- A write that keeps a file's length and lands in the same tick of the clock as the one before is not noticed.
+- A symlink to a file is watched as that file. A symlink to a folder is not entered.
+- A walk records at most 5,000 files, in path order, files before folders. `unbuilt serve` says so on its error output when the folder has more, and a change to a file past the limit is not announced.
+
+**Who may listen.** The stream has the refusals of every other address: a `Host` that is not this server is 403, and a method other than `GET` or `HEAD` is 405. A request that names another site in `Origin` is 403 too, with the sentence that a write gets, since a page of another site can ask for a stream and cannot read it, but would hold a place. A page of this server sends no `Origin` or its own. A server holds at most 16 streams at once, and a client past that gets 503 with `{"error":"this server has as many pages listening for changes as it allows"}`. A stream is also a connection, so it counts in the server's limit of 64, and 48 are left for files. When a client closes its end, the server notices within a second and frees the place. When the server stops, it ends every stream.
+
+**The script.** The server adds one `<script>` to each HTML page it sends, before the last `</body>`, or at the end of a page that has none. The file on disk never holds it, `unbuilt check` never sees it, and `Content-Length` counts it. A file that is not HTML, and every answer that is not a page, is sent as it is. The script is [`assets/reload.js`](../assets/reload.js). It opens the stream and, for each event, dispatches a cancelable `unbuilt:change` event on `window`, whose `detail` is `{ paths, stale }`. If no listener calls `preventDefault()`, the page reloads when one of the paths is its own file or any file that is not a page, a `.json`, `.jsonl`, `.md`, `.toml` or `.txt` file, since a stylesheet or a font may style it. `board.js` listens and cancels the event when it has drawn the change itself, as [a board](boards.md#when-a-file-changes) does.
+
+- **One stream for all the pages of a browser.** A browser keeps about six connections to one server, and a stream holds one for as long as its page is open, so a few pages would leave none for anything else. The pages of one browser share a stream, held by one page, which tells the others over a `BroadcastChannel`. The others wait on a lock, and the next one takes the stream when the page that holds it closes or reloads. A browser without `navigator.locks` gives each page its own stream.
+- **A screen on a board.** A screen that a board frames opens no stream. The board draws it again. A screen opened in a window of its own reloads itself.
+- **After a stop.** When the server stops and starts again, or a stream that was refused gets in later, the page cannot know what it missed, so it dispatches an event with `stale: true` and reloads. A refused stream is asked for again every 30 seconds.
+
 ### What the server refuses
 
 An error answers `{"error":"<a sentence>"}`. The sentence never quotes a header or the body. The server makes its checks in the order of the table. It reads the body only after the check of the board, and it writes the file only after every check has passed.
@@ -128,7 +155,7 @@ An error answers `{"error":"<a sentence>"}`. The sentence never quotes a header 
 | Status | When | `error` |
 |---|---|---|
 | 403 | `Host` is not this server, on any request. | `this server answers only to 127.0.0.1 and localhost, on its own port` |
-| 405 | A method other than `GET` or `HEAD` on `/__comments/` or on a static file, or other than `POST` on `/__comments/<product>/<board>`. `OPTIONS` is one of them. An `Allow` header names the methods that work. | `this method is not allowed here` |
+| 405 | A method other than `GET` or `HEAD` on `/__comments/`, on `/__changes` or on a static file, or other than `POST` on `/__comments/<product>/<board>`. `OPTIONS` is one of them. An `Allow` header names the methods that work. | `this method is not allowed here` |
 | 403 | `Origin` is missing or is not this server. | `this endpoint answers only the design's own page` |
 | 415 | `Content-Type` is not `application/json`. | `the content type must be application/json` |
 | 403 | `X-Design-Comments: 1` is missing. | `the header X-Design-Comments: 1 is missing` |
@@ -140,6 +167,7 @@ An error answers `{"error":"<a sentence>"}`. The sentence never quotes a header 
 | 404 | The comment is not in the file. | Such as `there is no comment 99` |
 | 409 | The comment file on disk is broken, so the server changes nothing. | ``the comment file on disk is broken, so nothing was changed; `unbuilt comments check` lists the problems`` |
 | 500 | The file cannot be read or written. | `the comment file could not be read or written` |
+| 503 | `GET /__changes` when 16 streams are open. | `this server has as many pages listening for changes as it allows` |
 
 A request head over 16 KiB answers 431. The server reads one request from a connection and closes it, so a second request hidden in a body is never run. It sends no `Access-Control-Allow-` header, so a page on another site cannot pass the checks of `Origin`, `Content-Type` and `X-Design-Comments`. It serves no file whose name starts with a dot and no path that leaves the folder. It writes only the comment file of the board in the address.
 
@@ -153,7 +181,7 @@ A browser asks for `/favicon.ico` by itself. When the folder has no such file at
 - **Pins.** A pin is a numbered marker at its point, the same size at every zoom. An open pin and a resolved pin have different colors. A pin shows with its frame, so the Theme switch hides the pins of the other theme. A comment whose row, screen, width or theme is no longer on the board has no pin. Its entry says `Lost its place`, with the reason.
 - **The list of comments.** It is at the right of the board, under the toolbar. Its head shows the number of open comments. **Open**, **Resolved** and **All** filter it. An entry shows the row, the frame, the text, the target, the time and the replies. Its actions are **Reply**, **Resolve** or **Reopen**, **Edit**, **Delete** and **Copy link**.
 - **Opening one.** A click on an entry flies to its pin, and switches the theme when the pin is on a frame of the other theme. The address then ends in `#comment-<id>`, and a board opened at that address opens the comment.
-- **Fresh.** The board reads the file again when its window gets the focus back, unless a form is open, so a reply that an agent wrote shows up.
+- **Fresh.** The board reads the file again when the file changes on disk, as when an agent runs `unbuilt comments resolve`, and when its window gets the focus back. The pins and the list change in place, and the view stays where it is. A form that is open is not touched: its text, its entry and its pin stay as they are, and the list catches up when the form is saved or closed. A server run with `--no-reload` sends no change, so only the focus reads the file again.
 
 When the answer to `GET /__comments/` is not `{"save": true, ...}`, the board is read-only. The **Comment** button is off, an entry has only **Copy link**, and the list says ``These comments are read-only here. Run `unbuilt serve` on this folder to add or change them.`` A static server that serves the comment files still shows the pins and the entries. A board opened from disk shows no comments, because the browser does not let the page read the file.
 

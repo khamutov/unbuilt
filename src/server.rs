@@ -1,5 +1,6 @@
-//! The server of `unbuilt serve`: the design folder as static files, and one endpoint that writes
-//! the comments of a board.
+//! The server of `unbuilt serve`: the design folder as static files, one endpoint that writes the
+//! comments of a board, and, unless it is told not to, a stream that announces a change to the
+//! folder and a script in each HTML page that listens to it.
 //!
 //! It listens on 127.0.0.1 and nowhere else, and it takes no address to listen on. A web page on
 //! any site can send a request to 127.0.0.1, so every request has to prove it comes from the
@@ -11,11 +12,13 @@ use crate::comments::{Comment, MAX_COMMENTS, MAX_REPLIES, MAX_TARGET, MAX_TARGET
 use crate::comments::{FIELDS_OF_OPS, op_from_body};
 use crate::files;
 use crate::http::{HeadError, Request, Response, read_head, write_response};
+use crate::live::{self, Hub, STREAM_PATH, Subscription};
 use crate::names::{BoardName, ProductName};
 use crate::paths::Design;
 use crate::refusal::Refusal;
 use crate::stamp::Stamp;
 use crate::store::{self, StoreError};
+use crate::watch::Watcher;
 use serde::Serialize;
 use std::io::{self, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -39,35 +42,63 @@ const FAVICON: &str = "/favicon.ico";
 struct State {
     design: Design,
     port: u16,
+    /// Who listens for changes. A server with none has no stream and adds no script to a page.
+    live: Option<Arc<Hub>>,
 }
 
 pub struct Server {
     listener: TcpListener,
-    state: Arc<State>,
+    design: Design,
+    port: u16,
+    reload: bool,
 }
 
 impl Server {
-    /// Binds 127.0.0.1 at `port`, or at a free one for 0.
+    /// Binds 127.0.0.1 at `port`, or at a free one for 0. The server shows a change to the folder
+    /// in the pages that are open, until [`Server::reload`] turns that off.
     pub fn bind(design: Design, port: u16) -> io::Result<Server> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let port = listener.local_addr()?.port();
         Ok(Server {
             listener,
-            state: Arc::new(State { design, port }),
+            design,
+            port,
+            reload: true,
         })
     }
 
+    /// Whether to watch the folder, stream its changes and add the page script. With `false` the
+    /// server sends each file as it is, and the stream's address is no file.
+    pub fn reload(mut self, on: bool) -> Server {
+        self.reload = on;
+        self
+    }
+
     pub fn port(&self) -> u16 {
-        self.state.port
+        self.port
     }
 
     pub fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
         self.listener.local_addr()
     }
 
+    /// The state that connections share, and the watcher that feeds the stream when there is one.
+    fn start(&self) -> (Arc<State>, Option<Watcher>) {
+        let live = self.reload.then(Hub::new);
+        let watcher = live
+            .clone()
+            .map(|hub| Watcher::start(self.design.root(), move |paths| hub.publish(paths)));
+        let state = Arc::new(State {
+            design: self.design.clone(),
+            port: self.port,
+            live,
+        });
+        (state, watcher)
+    }
+
     /// The address to open: the first product folder that has an `index.html`.
     pub fn address(&self) -> String {
-        let product = std::fs::read_dir(self.state.design.root())
+        let product = std::fs::read_dir(self.design.root())
             .into_iter()
             .flatten()
             .flatten()
@@ -83,7 +114,8 @@ impl Server {
 
     /// Serves until the process ends.
     pub fn serve(self) {
-        accept_loop(&self.listener, &self.state, &AtomicBool::new(false));
+        let (state, _watcher) = self.start();
+        accept_loop(&self.listener, &state, &AtomicBool::new(false));
     }
 
     /// Serves in a thread, until the returned handle is dropped.
@@ -91,11 +123,15 @@ impl Server {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let port = self.port();
-        let thread = thread::spawn(move || accept_loop(&self.listener, &self.state, &flag));
+        let (state, watcher) = self.start();
+        let live = state.live.clone();
+        let thread = thread::spawn(move || accept_loop(&self.listener, &state, &flag));
         Running {
             port,
             stop,
             thread: Some(thread),
+            live,
+            watcher,
         }
     }
 }
@@ -104,6 +140,8 @@ pub struct Running {
     port: u16,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    live: Option<Arc<Hub>>,
+    watcher: Option<Watcher>,
 }
 
 impl Running {
@@ -120,6 +158,11 @@ impl Drop for Running {
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
+        // The streams end at once, and the watcher's thread is stopped and joined.
+        if let Some(hub) = self.live.take() {
+            hub.close();
+        }
+        self.watcher.take();
     }
 }
 
@@ -170,8 +213,14 @@ fn handle_connection(mut stream: TcpStream, state: &State) {
                     .read_to_end(&mut bytes)?;
                 Ok(bytes)
             };
-            let response = route(state, &request, &mut body);
-            (response, request.method == "HEAD")
+            match route(state, &request, &mut body) {
+                Answer::Reply(response) => (response, request.method == "HEAD"),
+                Answer::Stream(subscription) => {
+                    live::stream(&mut stream, &subscription, live::HEARTBEAT);
+                    stream.shutdown(Shutdown::Both).ok();
+                    return;
+                }
+            }
         }
     };
     write_response(&mut stream, &response, head_only).ok();
@@ -186,24 +235,67 @@ fn handle_connection(mut stream: TcpStream, state: &State) {
 /// Reads exactly this many bytes of the body. The flag asks for `100 Continue` first.
 type ReadBody<'a> = dyn FnMut(usize, bool) -> io::Result<Vec<u8>> + 'a;
 
-fn route(state: &State, request: &Request, body: &mut ReadBody) -> Response {
+/// What a request is answered with: one reply and the end of the connection, or a stream that
+/// holds the connection open.
+enum Answer {
+    Reply(Response),
+    Stream(Subscription),
+}
+
+fn route(state: &State, request: &Request, body: &mut ReadBody) -> Answer {
     if !host_is_ours(state, request) {
-        return Response::error(
+        return Answer::Reply(Response::error(
             403,
             "this server answers only to 127.0.0.1 and localhost, on its own port",
-        );
+        ));
     }
     let path = request.target.split('?').next().unwrap_or_default();
     if let Some(rest) = path.strip_prefix("/__comments/") {
-        return comments(state, request, rest, body);
+        return Answer::Reply(comments(state, request, rest, body));
     }
-    match request.method.as_str() {
-        "GET" | "HEAD" => match files::respond(state.design.root(), path) {
-            missing if missing.status == 404 && path == FAVICON => Response::no_content(),
-            found => found,
-        },
+    if let Some(hub) = &state.live
+        && path == STREAM_PATH
+    {
+        return changes(state, hub, request);
+    }
+    Answer::Reply(match request.method.as_str() {
+        "GET" | "HEAD" => {
+            let found = match files::respond(state.design.root(), path) {
+                missing if missing.status == 404 && path == FAVICON => Response::no_content(),
+                found => found,
+            };
+            if state.live.is_some() {
+                live::with_script(found)
+            } else {
+                found
+            }
+        }
         _ => Response::not_allowed("GET, HEAD"),
+    })
+}
+
+/// `GET /__changes`: the stream, when there is a place for it. A HEAD asks what the stream is and
+/// gets the type and no events. A page of another site can ask for a stream and cannot read it,
+/// but it would hold a place until its browser gave up, so a request that names another origin is
+/// refused. A page of this server sends its own origin or none.
+fn changes(state: &State, hub: &Arc<Hub>, request: &Request) -> Answer {
+    if request.header("origin").is_some() && !origin_is_ours(state, request) {
+        return Answer::Reply(Response::error(
+            403,
+            "this endpoint answers only the design's own page",
+        ));
     }
+    Answer::Reply(match request.method.as_str() {
+        "GET" => match hub.subscribe() {
+            Some(subscription) => return Answer::Stream(subscription),
+            None => Response::error(
+                503,
+                "this server has as many pages listening for changes as it allows",
+            ),
+        },
+        "HEAD" => Response::bytes(200, "text/event-stream", Vec::new()),
+        _ => Response::not_allowed("GET, HEAD"),
+    })
 }
 
 fn host_is_ours(state: &State, request: &Request) -> bool {

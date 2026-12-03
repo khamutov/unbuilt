@@ -84,12 +84,16 @@ enum Command {
         dir: PathBuf,
     },
     /// Serve the design folder as static files on 127.0.0.1, with the endpoint that saves comments.
+    /// A page that is open shows a change to the folder.
     Serve {
         /// The design folder.
         dir: PathBuf,
         /// The port to listen on.
         #[arg(default_value_t = 8765)]
         port: u16,
+        /// Serve each file as it is on disk. Open pages do not follow changes to the folder.
+        #[arg(long)]
+        no_reload: bool,
     },
     /// Review comments on the boards of the design folder.
     Comments {
@@ -193,7 +197,11 @@ where
             check,
         } => generate(&target, outputs, chrome, check, out, err),
         Command::Check { dir } => check_pages(&dir, out, err),
-        Command::Serve { dir, port } => serve(&dir, port, out, err),
+        Command::Serve {
+            dir,
+            port,
+            no_reload,
+        } => serve(&dir, port, !no_reload, out, err),
         Command::Comments { command } => comments(command, out, err),
         Command::Guide => {
             write!(out, "{}", crate::guide::TEXT).ok();
@@ -451,16 +459,28 @@ fn check_pages(dir: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
 
 /// Prints the address when the server is ready, then serves until the process is stopped. Exits 2
 /// when the folder is not one, and 1 when the port cannot be listened on.
-fn serve(dir: &Path, port: u16, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+fn serve(dir: &Path, port: u16, reload: bool, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let Ok(design) = Design::open(dir) else {
         writeln!(err, "error: {} is not a folder", dir.display()).ok();
         return 2;
     };
+    let too_big = reload && crate::watch::scan(design.root(), crate::watch::MAX_FILES).truncated;
     match Server::bind(design, port) {
         Ok(server) => {
+            if too_big {
+                writeln!(
+                    err,
+                    "warning: {} holds more than {} files, so a change to the files after the first {} \
+                     (in path order, files before folders) does not update open pages",
+                    dir.display(),
+                    crate::watch::MAX_FILES,
+                    crate::watch::MAX_FILES
+                )
+                .ok();
+            }
             writeln!(out, "{}", server.address()).ok();
             out.flush().ok();
-            server.serve();
+            server.reload(reload).serve();
             0
         }
         Err(error) => {

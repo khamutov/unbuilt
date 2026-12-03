@@ -108,7 +108,7 @@ The Theme and the Zoom choice do not carry over to the other board. Each board o
 
 ## What board.js adds
 
-`board.js` is the one script of the design. It has no dependency and keeps nothing between visits except what the address holds. It reaches only the server that served the page, for the comments of the board.
+`board.js` is the one script of the design. It has no dependency and keeps nothing between visits except what the address holds. It reaches only the server that served the page, for the comments of the board, and it listens for the changes that `unbuilt serve` announces.
 
 ### A canvas
 
@@ -144,6 +144,25 @@ The toolbar at the top right of the board has buttons to zoom out and in, the zo
 ### Links to a row
 
 An address that ends in the `id` of a row, such as `boards/month.html#month-empty`, opens the board fitted to that row. With no fragment, the board opens at the top, as wide as the window allows, at no less than 50% and no more than 100%. A click on a row or a frame in the list writes the row's `id` into the address with `history.replaceState`, so the address is a link to where the person is. A change of the fragment while the board is open flies to the row. A pan or a zoom does not change the address. An address that ends in `#comment-<id>` opens [a comment](comments.md#what-a-board-shows).
+
+### When a file changes
+
+While `unbuilt serve` runs, a board shows a change to the folder without a reload, and it keeps its pan, zoom, theme, open comment and comment mode. The server tells the page which files changed, as [live updates](comments.md#live-updates) describes, and `board.js` decides what each one means for the board.
+
+| What changed | What the board does |
+|---|---|
+| A screen that a frame shows | It loads that screen again in every frame that shows it, in both themes, and each frame keeps its theme pin. |
+| A stylesheet, an image, a font or any other file under the product that is not a page or a note | It loads every frame again, and asks for its own stylesheets again, without reloading the board. |
+| The comment file of this board, `<product>/comments/<board>.jsonl`, as when an agent runs `unbuilt comments resolve` | It reads the comments again, and the pins and the list change in place. |
+| The board's own page, or `board.js` | The page reloads. The board starts again as it opens from its address, at the top, or at the row or the comment that the address names, and the pan and the zoom are lost. |
+| Another page, such as a screen that no frame here shows, a component page, another board or the index, the comment file of another board, or a `.json`, `.md`, `.toml` or `.txt` file | Nothing. |
+| Nothing is known, as after the server stopped and started again | The page reloads. |
+
+A frame is not replaced by a reload. A copy of its iframe loads out of sight beside it, takes its place when it has loaded, and the old one goes. So the old drawing stays until the new one can be drawn, and the frame does not flash. A frame that has not started to load, because it is far from the view or its theme is not in force, is left to load when it is needed, and then it loads the file as it is. Nothing moves the canvas or takes the focus, and a frame that had the focus gets it back.
+
+A form that is open in the list of comments is not touched. Its text, its entry and its pin stay as they are while the file changes under it, and the list reads the file again when the form is saved or closed.
+
+A server run with `--no-reload` announces nothing, and a board opened from disk hears nothing. Both behave as before: the page changes when it is reloaded by hand.
 
 ## A board without the script
 

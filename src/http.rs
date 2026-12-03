@@ -211,9 +211,14 @@ fn reason(status: u16) -> &'static str {
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
         431 => "Request Header Fields Too Large",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     }
 }
+
+/// The headers that every answer has, a stream's too.
+const ALWAYS: &str =
+    "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n";
 
 /// Writes the answer, then closes the connection's meaning with `Connection: close`. A HEAD answer
 /// has the headers of the body it would have had, and not the body. A 204 has no body, so it has
@@ -236,9 +241,7 @@ pub fn write_response(
             response.body.len()
         ));
     }
-    head.push_str(
-        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n",
-    );
+    head.push_str(ALWAYS);
     if let Some(location) = &response.location {
         head.push_str(&format!("Location: {}\r\n", clean(location)));
     }
@@ -250,6 +253,15 @@ pub fn write_response(
     if !head_only {
         out.write_all(&response.body)?;
     }
+    out.flush()
+}
+
+/// Writes the head of a stream of events: no length, because the answer lasts until the
+/// connection closes, which `Connection: close` has already said.
+pub fn write_stream_head(out: &mut impl Write) -> io::Result<()> {
+    out.write_all(
+        format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n{ALWAYS}\r\n").as_bytes(),
+    )?;
     out.flush()
 }
 
@@ -345,6 +357,18 @@ mod tests {
             "a line end cannot be injected: {text}"
         );
         assert!(!text.to_ascii_lowercase().contains("access-control"));
+    }
+
+    #[test]
+    fn a_stream_head_has_the_headers_of_every_answer_and_no_length() {
+        let mut out = Vec::new();
+        write_stream_head(&mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"));
+        assert!(text.contains("\r\nCache-Control: no-store\r\n"));
+        assert!(text.contains("\r\nConnection: close\r\n"));
+        assert!(!text.contains("Content-Length"));
+        assert!(text.ends_with("\r\n\r\n"));
     }
 
     #[test]

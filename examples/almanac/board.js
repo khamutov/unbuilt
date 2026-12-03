@@ -27,6 +27,13 @@
   const mode = { drag: "pan" };
 
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+  const plain = (address) => {
+    try {
+      return decodeURIComponent(address);
+    } catch {
+      return address;
+    }
+  };
   const box = () => board.getBoundingClientRect();
   const middle = () => ({ x: box().width / 2, y: box().height / 2 });
   const toWorld = (p) => ({ x: (p.x - view.x) / view.zoom, y: (p.y - view.y) / view.zoom }); // a place in the board's box, in the layout
@@ -58,8 +65,10 @@
       screens: [...figure.querySelectorAll("iframe")].map((iframe) => ({
         iframe,
         file: (iframe.getAttribute("src") ?? "").split("#")[0].split("/").at(-1),
+        path: plain(new URL(iframe.getAttribute("src") ?? "", location.href).pathname), // the address of the screen's file
         width: Number(iframe.getAttribute("width")),
         theme: iframe.dataset.pin ?? null,
+        copy: null, // the iframe that is loading to take this one's place
       })),
       name: text(figure.querySelector(".board-frame__name"), "Frame"),
       size: text(figure.querySelector(".board-frame__size")),
@@ -430,6 +439,7 @@
     form: null, // the form open in that entry: { id, kind, text }
     busy: false, // a write is on its way, and a second one waits for it
   };
+  let behind = false; // the file changed while a form was open, so the list is older than the file
   let composer = null; // the form that adds a comment: { draft, el, area, pin }
   let drawn = []; // the pins of the comments: { id, el, spot }
 
@@ -705,6 +715,7 @@
     composer.pin.el.remove();
     composer = null;
     schedule();
+    catchUp();
   }
 
   // The mode in which a plain click adds a comment. Space and the middle button still pan, and the wheel and the keys still zoom.
@@ -894,6 +905,7 @@
     const none = review.list.length === 0 ? "No comments yet." : `No ${review.filter === "all" ? "" : `${review.filter} `}comments.`;
     commentsEmpty.textContent = commentsList.children.length ? "" : none;
     commentsEmpty.hidden = commentsList.children.length > 0;
+    catchUp();
   }
   function render() {
     if (!review.list.some((c) => c.id === review.selected)) review.selected = 0; // the entry was deleted somewhere else
@@ -974,13 +986,131 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", schedule);
   addEventListener("resize", schedule);
   addEventListener("load", schedule);
-  // An agent answers while the reviewer is in another window, so the list is read again when the reviewer comes back, unless a form is open.
-  addEventListener("focus", async () => {
-    if (!commentable || !review.list.length || review.busy || review.form || composer) return;
+  // The list is read again when its file changes, as when an agent answers, and when the reviewer comes back to the window. A form that is
+  // open is not touched: its text, its entry and its pin stay as they are, and the list catches up when the form closes or is saved.
+  async function reread() {
+    if (!commentable) return;
+    if (review.busy || review.form || composer) {
+      behind = true;
+      return;
+    }
+    behind = false;
     const found = await readFile();
-    if (!found || review.busy || review.form || composer || JSON.stringify(found) === JSON.stringify(review.list)) return;
+    if (!found) return;
+    if (review.busy || review.form || composer) {
+      behind = true;
+      return;
+    }
+    if (JSON.stringify(found) === JSON.stringify(review.list)) return;
     review.list = found;
     render();
+  }
+  function catchUp() {
+    if (behind && !review.busy && !review.form && !composer) reread();
+  }
+  addEventListener("focus", () => {
+    if (review.list.length) reread();
+  });
+
+  // A change to a file of the folder, as `unbuilt serve` announces it. The page script dispatches it on the window, and reloads the page
+  // unless this listener cancels it. It cancels it when it has done the work of every path itself, so that a change to a screen draws that
+  // screen's frames again and leaves the view where it is. The board's own page and script, and a change that is not known, reload it.
+  const NOTES = /\.(jsonl?|md|toml|txt)$/i; // files that no page draws
+  const PAGE = /\.html?$/i;
+  const COPY = 8000; // milliseconds that the copy of a frame has to load before it is given up
+  const root = location.pathname.replace(/[^/]*\/[^/]*$/, ""); // the product's folder, as an address that has a slash at each end
+  const here = plain(location.pathname);
+  const screens = flows.flatMap((flow) => flow.frames.flatMap((frame) => frame.screens));
+  let epoch = 0;
+
+  // A frame is drawn again by a copy of its iframe that loads out of sight, beside the old one. The copy shows and the old one goes when it
+  // has loaded, so the old drawing stays until the new one is ready and the frame does not flash. The copy has the old one's attributes,
+  // and with them its pin.
+  function redraw(screen) {
+    const old = screen.iframe;
+    screen.copy?.remove();
+    screen.copy = null;
+    if (!old.isConnected) return;
+    let started = true;
+    try {
+      started = old.contentWindow.location.href !== "about:blank";
+    } catch {
+      // a screen of another origin has started
+    }
+    if (!started) {
+      old.src = old.getAttribute("src"); // not yet near the view, or still on its way: it starts again from the file as it is now
+      return;
+    }
+    const [style, loading] = [old.getAttribute("style"), old.getAttribute("loading")];
+    const copy = old.cloneNode(false);
+    copy.loading = "eager"; // it is not near the view, or its theme is not in force, and it must load anyway
+    Object.assign(copy.style, { position: "absolute", visibility: "hidden" });
+    copy.addEventListener(
+      "load",
+      () => {
+        if (screen.copy !== copy) return;
+        screen.copy = null;
+        for (const [name, value] of [["style", style], ["loading", loading]]) {
+          if (value === null) copy.removeAttribute(name);
+          else copy.setAttribute(name, value);
+        }
+        const focused = document.activeElement === old;
+        old.remove(); // the copy is not moved: an iframe that moves in the page loads again
+        screen.iframe = copy;
+        if (focused) copy.focus();
+        schedule();
+      },
+      { once: true },
+    );
+    screen.copy = copy;
+    old.after(copy);
+    setTimeout(() => {
+      if (screen.copy !== copy) return;
+      copy.remove();
+      screen.copy = null;
+    }, COPY);
+  }
+
+  // The board's own stylesheets are asked for again by new links to the same files, and a new link replaces the old when it has loaded.
+  function restyle() {
+    epoch += 1;
+    document.querySelectorAll('link[data-fresh="loading"]').forEach((link) => link.remove());
+    for (const old of document.querySelectorAll('link[rel~="stylesheet"][href]')) {
+      const address = new URL(old.href);
+      address.searchParams.set("r", String(epoch));
+      const fresh = old.cloneNode(false);
+      fresh.href = address.href;
+      fresh.dataset.fresh = "loading";
+      fresh.addEventListener("load", () => {
+        old.remove();
+        delete fresh.dataset.fresh;
+        schedule();
+      }, { once: true });
+      fresh.addEventListener("error", () => fresh.remove(), { once: true });
+      old.after(fresh);
+    }
+  }
+
+  addEventListener("unbuilt:change", (e) => {
+    const paths = e.detail?.paths;
+    if (e.detail?.stale || !Array.isArray(paths)) return;
+    const changed = new Set();
+    let everything = false;
+    let comments = false;
+    for (const path of paths) {
+      const address = `/${path}`;
+      if (address === here || address === `${root}board.js`) return;
+      const drawn = screens.filter((screen) => screen.path === address);
+      drawn.forEach((screen) => changed.add(screen));
+      if (drawn.length || PAGE.test(address)) continue; // a page that this board does not draw is no concern of it
+      if (commentable && address === `${root}comments/${boardName}.jsonl`) comments = true;
+      else if (address.startsWith(root) && !NOTES.test(address)) everything = true; // a stylesheet, or a file that one draws from
+    }
+    if (everything) screens.forEach(redraw);
+    else changed.forEach(redraw);
+    if (everything) restyle();
+    if (comments) reread();
+    e.preventDefault();
   });
 
   async function startComments() {

@@ -61,7 +61,7 @@ unbuilt serve design
 | `unbuilt generate DIR [--check]` | Reads `DIR/unbuilt.toml` and writes everything for every product it names: the CSS and the token pages from the token source, the header of every page, the three files of the tool, and the copies. With `--check` it writes nothing and exits with 1 when a file is stale. |
 | `unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--check]` | The low-level form, for one token source and the files you name. See [the command line](docs/tokens.md#the-command-line). |
 | `unbuilt check DIR` | Prints each page or stylesheet that breaks a rule, and exits with 1 when there is one. |
-| `unbuilt serve DIR [PORT]` | Serves the design folder on 127.0.0.1, port 8765 by default, and saves the comments of the boards. |
+| `unbuilt serve DIR [PORT] [--no-reload]` | Serves the design folder on 127.0.0.1, port 8765 by default, saves the comments of the boards, and shows a change to a file in the pages that are open. `--no-reload` serves each file as it is. |
 | `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints the open comments of every board, with the files and the place each one points at. |
 | `unbuilt comments reply DIR PRODUCT BOARD ID TEXT` | Adds a reply by the agent. |
 | `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks a comment resolved. `reopen` takes the same arguments and marks it open. |
