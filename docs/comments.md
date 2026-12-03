@@ -1,0 +1,200 @@
+# Review comments
+
+A reviewer pins a comment on a screen of a board and writes what should change. A coding agent reads the open comments, changes the pages, and answers each comment. Both work on the same file in git. `unbuilt serve` saves what the reviewer writes, and `unbuilt comments` is the agent's side.
+
+## The comment file
+
+The comments of a board are one file, `<product>/comments/<board>.jsonl`, such as `almanac/comments/month.jsonl` for `almanac/boards/month.html`. A board with no file has no comments. Commit the file with the change that answers it.
+
+- Each line is one JSON object in UTF-8, and each line ends with a newline. The comments are in the order of their `id`.
+- The keys of a comment are, in this order, `id`, `status`, `flow`, `screen`, `width`, `theme`, `x`, `y`, `target`, `target_text`, `text`, `at`, `replies`. A line that lacks a key or holds another key is broken.
+- A reply has the keys `at`, `by`, `text`, in this order.
+- The tool writes compact JSON. Reading a file that the tool wrote and writing it back gives the same bytes, so a change to one comment changes one line.
+- The tool writes the whole file to `.<board>.jsonl.<pid>-<n>.tmp` in the same folder and renames it over the old one, so a reader sees the old file or the new one. When no comment is left, it removes the file.
+
+```json
+{"id":1,"status":"open","flow":"month-notes","screen":"month-notes.html","width":1280,"theme":"dark","x":120,"y":340,"target":"a.al-day__action","target_text":"Edit","text":"Make the Edit link bigger","at":"2026-12-03T18:04:45Z","replies":[]}
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `id` | A whole number from 1 to 1000000000 | The number on the pin. No two comments of a file share one, and a number is never used twice. See [the deleted number](#the-deleted-number). |
+| `status` | `"open"` or `"resolved"` | A new comment is open. |
+| `flow` | A string | The `id` of the row, the `section.board-flow`, that the pin is in. A letter or a digit, then letters, digits and `_ . : -`, at most 100 characters. |
+| `screen` | A string or `null` | The file name of the screen page that the pin is on, such as `"month-notes.html"`. `null` for a pin on the board outside any frame. |
+| `width` | A whole number from 1 to 100000, or `null` | The `width` of the iframe the pin is on. |
+| `theme` | `"light"`, `"dark"` or `null` | The `data-pin` of that iframe. |
+| `x`, `y` | Whole numbers from -10000000 to 10000000 | The point. See [what a pin records](#what-a-pin-records). |
+| `target` | A string | A short selector for the element under the pin, or `""`. One line, at most 200 characters. |
+| `target_text` | A string | The visible text of that element, or `""`. One line, at most 120 characters. |
+| `text` | A string | What the reviewer wrote. 1 to 4000 characters that are not all white space. A line break and a tab are allowed, and no other control character. |
+| `at` | A string | When the comment was made, in UTC, as `2026-12-03T18:04:45Z`. The server or the command sets it. |
+| `replies` | A list | The replies, oldest first, at most 200. `by` is `"reviewer"` or `"agent"`. |
+
+`screen`, `width` and `theme` are all set or all `null`. A file holds at most 2000 comments. It holds no name or email of a person, only `reviewer` and `agent`.
+
+### The deleted number
+
+A new comment takes one more than the largest number the file has held. When the comment with the largest number is deleted, the file keeps that number on a last line, `{"deleted":3}`, so the next comment takes 4. The line goes when a comment above it exists. Deleting a comment that has a larger number after it writes no such line. The line is the last of the file, and its number is above every comment's. When the last comment of a file is deleted, the file is removed, and the numbers start again at 1.
+
+## What a pin records
+
+A comment has one of two shapes.
+
+| Shape | `screen`, `width`, `theme` | `x`, `y` |
+|---|---|---|
+| On a screen | The screen page, the width and the theme of one frame of the row. | The point inside the screen, in the screen's own CSS pixels, from its top-left corner. |
+| On the board | All three are `null`. | The point from the top-left corner of the row's box, in the canvas's layout pixels. |
+
+`target` and `target_text` help an agent find the element in the screen's markup. `board.js` writes `target` as the tag of the element under the click, with its `id` and its first two classes, as in `a.al-day__action`. It leaves out a class that starts with `text-` or `ub-text-`. An element with no `id` and no class is written as a path to the nearest of up to four ancestors that has one, as in `button.al-button > svg > path`. The server shapes both fields and does not refuse them. It turns each run of white space into one space, drops control characters, and cuts them to their length.
+
+The address `<product>/boards/<board>.html#comment-<id>` opens the board at the pin, as in `almanac/boards/month.html#comment-1`.
+
+## The operations
+
+Six operations change a file. Each runs under a lock from the read of the file to its rename, and the lock also holds against an `unbuilt comments` command in another process.
+
+| Operation | What it does | HTTP `op` | Command |
+|---|---|---|---|
+| Add | Adds an open comment with the next number, at the end of the file. | `add` | None. |
+| Edit | Replaces the text of a comment. | `edit` | None. |
+| Reply | Adds a reply. | `reply`, by `reviewer` | `reply`, by `agent` |
+| Resolve | Sets the status to `resolved`. A note becomes a reply, when the status changes. | `resolve`, by `reviewer` | `resolve`, by `agent` |
+| Reopen | Sets the status to `open`, in the same way. | `reopen`, by `reviewer` | `reopen`, by `agent` |
+| Delete | Removes the comment and its replies. | `delete` | None. |
+
+A text is trimmed before it is checked. A resolve of a resolved comment, and a reopen of an open one, change nothing and succeed. The server and the commands do not check that `flow`, `screen`, `width` and `theme` exist on the board. `unbuilt comments check` does.
+
+## The endpoint
+
+Only `unbuilt serve` has the endpoint. It listens on 127.0.0.1 and serves the design folder as static files. It answers every request with `Cache-Control: no-store`, so a reload shows what is on disk.
+
+### Reading
+
+Reading needs no endpoint. A page fetches `<product>/comments/<board>.jsonl` as a static file, with the type `application/x-ndjson`. A 404 means the board has no comments. Skip a last line that holds `deleted`.
+
+### Asking whether the server saves
+
+`GET /__comments/` answers 200 with what the server can do. A static server answers it with 404.
+
+```json
+{"limits":{"body_bytes":16384,"comments":2000,"replies":200,"target":200,"target_text":120,"text":4000},"ops":["add","edit","reply","resolve","reopen","delete"],"save":true}
+```
+
+### Writing
+
+```
+POST /__comments/<product>/<board>
+```
+
+`<product>` and `<board>` are a lowercase letter or a digit, then lowercase letters, digits and dashes, at most 64 characters. The page `<product>/boards/<board>.html` must exist. Send these headers:
+
+| Header | Value |
+|---|---|
+| `Host` | `127.0.0.1:<port>` or `localhost:<port>`. A browser sends it. |
+| `Origin` | `http://127.0.0.1:<port>` or `http://localhost:<port>`. A browser sends it with a `POST`. |
+| `Content-Type` | `application/json`, with or without a charset. |
+| `X-Design-Comments` | `1` |
+| `Content-Length` | The size of the body, at most 16384. A browser sends it. |
+
+The body is one JSON object with an `op` and the fields of that operation. A field with `?` is optional.
+
+| `op` | Fields |
+|---|---|
+| `add` | `flow`, `screen`, `width`, `theme`, `x`, `y`, `text`, `target?`, `target_text?`. `screen`, `width` and `theme` are always present, as values or as `null`. |
+| `edit` | `id`, `text` |
+| `reply` | `id`, `text` |
+| `resolve` | `id`, `text?` |
+| `reopen` | `id`, `text?` |
+| `delete` | `id` |
+
+Any other field is refused, `by` and `at` among them. The reviewer is always the one who speaks, and the server's clock gives the time. On success the server answers 200 with every comment of the file after the change, in file order, as `{"comments":[...]}`. A file with no comment left answers `{"comments":[]}`.
+
+From a shell, on the port that `unbuilt serve` printed:
+
+```sh
+curl -sS -X POST http://127.0.0.1:8765/__comments/almanac/month \
+	-H 'Origin: http://127.0.0.1:8765' -H 'Content-Type: application/json' -H 'X-Design-Comments: 1' \
+	-d '{"op":"add","flow":"month-notes","screen":"month-notes.html","width":1280,"theme":"dark","x":120,"y":340,"text":"Make the Edit link bigger"}'
+```
+
+### What the server refuses
+
+An error answers `{"error":"<a sentence>"}`. The sentence never quotes a header or the body. The server makes its checks in the order of the table. It reads the body only after the check of the board, and it writes the file only after every check has passed.
+
+| Status | When | `error` |
+|---|---|---|
+| 403 | `Host` is not this server, on any request. | `this server answers only to 127.0.0.1 and localhost, on its own port` |
+| 405 | A method other than `GET` or `HEAD` on `/__comments/` or on a static file, or other than `POST` on `/__comments/<product>/<board>`. `OPTIONS` is one of them. An `Allow` header names the methods that work. | `this method is not allowed here` |
+| 403 | `Origin` is missing or is not this server. | `this endpoint answers only the design's own page` |
+| 415 | `Content-Type` is not `application/json`. | `the content type must be application/json` |
+| 403 | `X-Design-Comments: 1` is missing. | `the header X-Design-Comments: 1 is missing` |
+| 411 | The body is chunked, or there is no `Content-Length`. | `send a Content-Length and not a chunked body` |
+| 400 | `Content-Length` is not a number. | `the Content-Length is not a number` |
+| 413 | `Content-Length` is over 16384. The server answers without reading the body. | `the body is at most 16384 bytes` |
+| 404 | The product or the board fails the name rule, has no page, or has a symlink on the way to its page or its comments. | `there is no such board` |
+| 400 | The body is shorter than its `Content-Length`, is not a JSON object, does not fit its `op`, or holds a value out of range. | Such as `the body does not fit the reply operation, which takes: op, id, text` |
+| 404 | The comment is not in the file. | Such as `there is no comment 99` |
+| 409 | The comment file on disk is broken, so the server changes nothing. | ``the comment file on disk is broken, so nothing was changed; `unbuilt comments check` lists the problems`` |
+| 500 | The file cannot be read or written. | `the comment file could not be read or written` |
+
+A request head over 16 KiB answers 431. The server reads one request from a connection and closes it, so a second request hidden in a body is never run. It sends no `Access-Control-Allow-` header, so a page on another site cannot pass the checks of `Origin`, `Content-Type` and `X-Design-Comments`. It serves no file whose name starts with a dot and no path that leaves the folder. It writes only the comment file of the board in the address.
+
+## What a board shows
+
+`board.js` draws the comments of a board. It asks `GET /__comments/` once when the board opens.
+
+- **Comment mode.** The **Comment** button or `C` turns it on. A click on a screen opens a form at that point, and a click on a row outside its frames opens one for a pin on the board. Cmd or Ctrl with Enter saves, and Esc drops the form. A write that fails shows the server's sentence under the field and keeps the text.
+- **Pins.** A pin is a numbered marker at its point, the same size at every zoom. An open pin and a resolved pin have different colors. A pin shows with its frame, so the Theme switch hides the pins of the other theme. A comment whose row, screen, width or theme is no longer on the board has no pin. Its entry says `Lost its place`, with the reason.
+- **The list of comments.** It is at the right of the board, under the toolbar. Its head shows the number of open comments. **Open**, **Resolved** and **All** filter it. An entry shows the row, the frame, the text, the target, the time and the replies. Its actions are **Reply**, **Resolve** or **Reopen**, **Edit**, **Delete** and **Copy link**.
+- **Opening one.** A click on an entry flies to its pin, and switches the theme when the pin is on a frame of the other theme. The address then ends in `#comment-<id>`, and a board opened at that address opens the comment.
+- **Fresh.** The board reads the file again when its window gets the focus back, unless a form is open, so a reply that an agent wrote shows up.
+
+When the answer to `GET /__comments/` is not `{"save": true, ...}`, the board is read-only. The **Comment** button is off, an entry has only **Copy link**, and the list says ``These comments are read-only here. Run `unbuilt serve` on this folder to add or change them.`` A static server that serves the comment files still shows the pins and the entries. A board opened from disk shows no comments, because the browser does not let the page read the file.
+
+The board saves comments only when the folder is served so that its address ends in `<product>/boards/<board>.html`, and `/__comments/` is at the root of the server. `unbuilt serve DIR` serves the design folder at its root.
+
+## The commands
+
+The commands take the design folder `DIR`, and `PRODUCT` and `BOARD` are names as in the address of a board. Paths in their output are from the folder you run them in.
+
+| Command | What it does |
+|---|---|
+| `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints every open comment of every board, with what an agent needs to act on it. `--all` adds the resolved ones. `--board NAME` keeps one board. `--json` prints the comments as a JSON list, each with its `product`, `board` and `link` before the keys of the file. |
+| `unbuilt comments reply DIR PRODUCT BOARD ID TEXT` | Adds a reply by `agent`. Write `--` before a `TEXT` that starts with a dash. |
+| `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks the comment resolved. The note becomes a reply by `agent`. |
+| `unbuilt comments reopen DIR PRODUCT BOARD ID [--note TEXT]` | Marks the comment open. The note becomes a reply by `agent`. |
+| `unbuilt comments check DIR` | Prints a problem for each line that is not a comment, each number used twice, each file of a board that does not exist, and each comment whose `flow`, `screen`, `width` or `theme` its board does not have. |
+
+`list` prints each comment like this:
+
+```
+almanac/month  comment 1  open
+  place:       almanac/boards/month.html#comment-1
+  board file:  almanac/boards/month.html
+  flow:        month-notes
+  screen file: almanac/screens/month-notes.html
+  frame:       1280 px wide, dark theme
+  point:       x 120, y 340, inside the screen, in its own CSS pixels
+  target:      a.al-day__action
+  target text: Edit
+  written:     2026-12-03T18:04:45Z
+  comment:
+    Make the Edit link bigger
+```
+
+A first line counts the comments, and two last lines show the commands that answer one. With no open comment, `list` prints `No open comments (in DIR).`, and how many are resolved when there are some.
+
+`check` prints each problem as `FILE:LINE: [comment] MESSAGE` and a count, or a line that starts with `ok:`:
+
+```
+almanac/comments/month.jsonl:3: [comment] flow nope is not a flow of this board (its flows: month-notes, month-empty, day-open)
+```
+
+A change prints one line, such as `Resolved comment 1 on almanac/month.`. A resolve of a resolved comment prints ``Nothing changed: comment 1 on almanac/month is already resolved. Use `reply` to add to it.``
+
+| Exit code | When |
+|---|---|
+| 0 | Success, or no problem found. |
+| 1 | A request is refused, a comment file is broken, or `check` finds a problem. The command prints `error:` and the reason, and changes nothing. |
+| 2 | `DIR` is not a folder, or the command line is not understood. |

@@ -1,0 +1,58 @@
+# unbuilt
+
+unbuilt keeps the UX design of a product in git, as static HTML and CSS. A browser opens the pages with no build step, and a coding agent reads and changes them like any other file. A screen is drawn here before the app builds it, so the design leads and the app matches it. `unbuilt check` holds the pages to rules a program can verify, and the review comments that a person pins on a screen are files committed beside the pages.
+
+A design folder has four layers:
+
+- **Tokens.** One JSON file in the Design Tokens format names every color, length and text style. `unbuilt generate` writes the CSS that the pages and the app load.
+- **Components.** One page for each component, drawing every state of it from the tokens.
+- **Screens.** One page for each state of a window of the app, built from the components' markup.
+- **Boards.** One page for each flow, laying its screens out side by side at real widths in both themes. A reviewer pins comments on a board.
+
+## Install
+
+unbuilt is one Rust binary. It is not on crates.io, so install it from the repository:
+
+```sh
+cargo install --git https://github.com/khamutov/unbuilt --locked
+```
+
+It needs Rust 1.89 or later.
+
+## Try the example
+
+The repository holds an example design folder for Almanac, a made-up app that keeps one note for each day of a month.
+
+```sh
+git clone https://github.com/khamutov/unbuilt
+cd unbuilt/examples
+unbuilt check .
+unbuilt serve .
+```
+
+`unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open the board from the Screens section of that page to pan, zoom and pin comments.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR] [--check]` | Writes the CSS and the token pages from the token source, the header of every page, and the three files of the tool. With `--check` it writes nothing and exits with 1 when a file is stale. |
+| `unbuilt check DIR` | Prints each page or stylesheet that breaks a rule, and exits with 1 when there is one. |
+| `unbuilt serve DIR [PORT]` | Serves the design folder on 127.0.0.1, port 8765 by default, and saves the comments of the boards. |
+| `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints the open comments of every board, with the files and the place each one points at. |
+| `unbuilt comments reply DIR PRODUCT BOARD ID TEXT` | Adds a reply by the agent. |
+| `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks a comment resolved. `reopen` takes the same arguments and marks it open. |
+| `unbuilt comments check DIR` | Prints each comment file that is broken, and each comment that points at something its board no longer has. |
+
+## Documentation
+
+- [The design folder](docs/design-folder.md) describes the layout, `unbuilt.toml`, the class names, and what a product provides.
+- [The token source](docs/tokens.md) describes the format, what the reader refuses, and what each emitter writes.
+- [The check](docs/check.md) lists each rule, its problem lines, and the exit codes.
+- [Screens and boards](docs/boards.md) describes the markup of a board, the theme pins, and what `board.js` adds.
+- [Review comments](docs/comments.md) describes the comment file, the endpoint that saves it, and the commands.
+- [How-to guides](docs/how-to.md) start a design folder, add a component or a screen, change a token, and act on comments.
+
+## License
+
+ISC. See [LICENSE](LICENSE).
