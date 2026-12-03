@@ -6,17 +6,17 @@ You need Rust 1.89 or later, git, a terminal and a browser. Every command after 
 
 ## 1. Install unbuilt
 
-Install release 0.4.0 of unbuilt, and print its version:
+Install release 0.5.0 of unbuilt, and print its version:
 
 ```sh
-cargo install --git https://github.com/khamutov/unbuilt --tag v0.4.0 --locked
+cargo install --git https://github.com/khamutov/unbuilt --tag v0.5.0 --locked
 unbuilt --version
 ```
 
 The last line of the output is:
 
 ```
-unbuilt 0.4.0
+unbuilt 0.5.0
 ```
 
 ## 2. Start the design
@@ -89,7 +89,7 @@ The index still says that Acme is a made-up app. Open `acme/index.html`, and rep
 <p class="lede">The design of Acme, kept in git beside its code. The calendar screens came with unbuilt init, and Acme's own screens take their place one at a time.</p>
 ```
 
-Reload the index in the browser. It shows your text.
+Look at the index in the browser. It shows your text. `unbuilt serve` watches the folder, and a page that is open draws a change without a reload.
 
 ## 5. Change a token
 
@@ -130,7 +130,7 @@ current  acme/components/top-bar.html
 current  acme/index.html
 ```
 
-Reload the Month board, and go to the row **A new month, no notes yet**. The button **Write today's note** and the bar beside day 1 are green in every frame. Switch the theme. They are green in the dark theme too, in a lighter green. The screens name `var(--border-line)` and never a color, so one line of the source changes all of them. [The token source](tokens.md) describes every type and rule of the source.
+On the Month board, go to the row **A new month, no notes yet**. The button **Write today's note** and the bar beside day 1 are green in every frame. Switch the theme. They are green in the dark theme too, in a lighter green. The screens name `var(--border-line)` and never a color, so one line of the source changes all of them. [The token source](tokens.md) describes every type and rule of the source.
 
 ## 6. Break a rule
 
@@ -482,7 +482,7 @@ ok: 15 pages and 11 stylesheets in .
 Resolved comment 1 on acme/review.
 ```
 
-Reload the board. The pin of comment 1 takes the color of a resolved comment, and the comment shows your note as a reply. The command writes the reply as by `agent`, because the terminal side of the comments is the side a coding agent uses.
+Look at the board. The pin of comment 1 takes the color of a resolved comment, and the comment shows your note as a reply. The command writes the reply as by `agent`, because the terminal side of the comments is the side a coding agent uses.
 
 Commit the comment file with the change that answers it:
 
@@ -527,7 +527,7 @@ git log -p -- acme/comments/review.jsonl
 The app loads the same custom properties as the screens. Open `unbuilt.toml`:
 
 ```toml
-unbuilt = "0.4.0"
+unbuilt = "0.5.0"
 # Text that no page or stylesheet may hold, such as the path of the app.
 forbid = []
 
@@ -535,10 +535,10 @@ forbid = []
 prefix = "ac-"
 ```
 
-The first line pins the release that draws the folder, so every contributor runs 0.4.0. Replace the file with this text. It forbids any page to reach into the app at `../app`, and it asks for a copy of `tokens.css` inside the app:
+The first line pins the release that draws the folder, so every contributor runs 0.5.0. Replace the file with this text. It forbids any page to reach into the app at `../app`, and it asks for a copy of `tokens.css` inside the app:
 
 ```toml
-unbuilt = "0.4.0"
+unbuilt = "0.5.0"
 # Text that no page or stylesheet may hold, such as the path of the app.
 forbid = ["../app"]
 
@@ -577,6 +577,6 @@ You have a design folder with a token change, a component, a screen and a board 
 	Before you work in the design folder, run `unbuilt guide` and follow it.
 	```
 
-- **Pin the release for the whole project.** `unbuilt.toml` names 0.4.0, and `check` and `generate` refuse to run as another release. To give the repository its own copy of that release, see [Install](../README.md#install).
+- **Pin the release for the whole project.** `unbuilt.toml` names 0.5.0, and `check` and `generate` refuse to run as another release. To give the repository its own copy of that release, see [Install](../README.md#install).
 - **Replace the calendar.** Delete each example page that Acme does not need, and remove its link from the index. Run `unbuilt generate .` and then `unbuilt check .`, which lists each page that still points at a deleted one.
 - **Read the reference.** [The design folder](design-folder.md), [the token source](tokens.md), [the check](check.md), [screens and boards](boards.md) and [review comments](comments.md) describe each part in full. [The how-to guides](how-to.md) are the recipes for the tasks you did here.
