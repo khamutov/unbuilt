@@ -1,6 +1,7 @@
 //! The comment file of a board on disk: read it, change it under a lock, write it whole by a
 //! rename, and remove it when no comment is left. It writes nowhere but the `comments` folder of
-//! a board, and removes nothing but a comment file that became empty.
+//! a board, and removes nothing but a comment file that became empty and, after a prune, the
+//! `comments` folder that this left empty.
 
 use crate::comments::{BrokenFile, CommentFile, Op, apply, parse, render};
 use crate::paths::Place;
@@ -59,11 +60,30 @@ pub fn read(place: &Place) -> Result<CommentFile, StoreError> {
 /// page for another process, so a `unbuilt comments resolve` while `unbuilt serve` runs loses
 /// nothing.
 pub fn update(place: &Place, op: Op, at: Stamp) -> Result<Changed, StoreError> {
+    locked(place, || change(place, op, at))
+}
+
+/// Deletes every resolved comment, as `update` does for one. When that leaves no comment, the file
+/// goes, and so does the `comments` folder if nothing else is in it.
+pub fn prune(place: &Place) -> Result<Changed, StoreError> {
+    locked(place, || {
+        let changed = change(place, Op::Prune, Stamp::now())?;
+        if changed.is_change() && changed.after.comments.is_empty() {
+            remove_folder_if_empty(place)?;
+        }
+        Ok(changed)
+    })
+}
+
+fn locked<T>(place: &Place, work: impl FnOnce() -> Result<T, StoreError>) -> Result<T, StoreError> {
     static THREADS: Mutex<()> = Mutex::new(());
     let _threads = THREADS.lock().unwrap_or_else(PoisonError::into_inner);
     let page = File::open(&place.page)?;
     page.lock()?;
+    work()
+}
 
+fn change(place: &Place, op: Op, at: Stamp) -> Result<Changed, StoreError> {
     let before = read(place)?;
     let after = apply(before.clone(), op, at)?;
     let changed = Changed { before, after };
@@ -71,6 +91,24 @@ pub fn update(place: &Place, op: Op, at: Stamp) -> Result<Changed, StoreError> {
         write(place, &changed.after)?;
     }
     Ok(changed)
+}
+
+/// `remove_dir` refuses a folder that holds anything, so a file that is not ours is never lost.
+fn remove_folder_if_empty(place: &Place) -> io::Result<()> {
+    let Some(folder) = place.file.parent() else {
+        return Ok(());
+    };
+    match fs::remove_dir(folder) {
+        Err(error)
+            if !matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty
+            ) =>
+        {
+            Err(error)
+        }
+        _ => Ok(()),
+    }
 }
 
 fn write(place: &Place, file: &CommentFile) -> io::Result<()> {
@@ -218,6 +256,82 @@ mod tests {
             fs::metadata(&place.file).unwrap().modified().unwrap(),
             before
         );
+    }
+
+    fn resolve(place: &Place, id: u32) {
+        let op = Op::SetStatus {
+            id: crate::comments::CommentId::new(i64::from(id)).unwrap(),
+            to: Status::Resolved,
+            by: Author::Agent,
+            note: None,
+        };
+        update(place, op, now()).unwrap();
+    }
+
+    #[test]
+    fn a_prune_writes_the_file_whole_and_leaves_nothing_beside_it() {
+        let (_dir, place) = setup();
+        for n in 1..=4 {
+            update(&place, add(&format!("c{n}")), now()).unwrap();
+        }
+        resolve(&place, 2);
+        resolve(&place, 4);
+        let changed = prune(&place).unwrap();
+        assert_eq!(changed.before.comments.len(), 4);
+        assert_eq!(changed.after.comments.len(), 2);
+        let on_disk = fs::read_to_string(&place.file).unwrap();
+        let lines: Vec<&str> = on_disk.lines().collect();
+        assert_eq!(lines.len(), 3, "two comments and the number held back");
+        assert!(lines[0].starts_with(r#"{"id":1,"status":"open""#));
+        assert!(lines[1].starts_with(r#"{"id":3,"status":"open""#));
+        assert_eq!(lines[2], r#"{"deleted":4}"#);
+        assert_eq!(entries(place.file.parent().unwrap()), ["b.jsonl"]);
+    }
+
+    #[test]
+    fn a_prune_with_nothing_resolved_writes_nothing() {
+        let (_dir, place) = setup();
+        update(&place, add("open"), now()).unwrap();
+        let before = fs::metadata(&place.file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(!prune(&place).unwrap().is_change());
+        assert_eq!(
+            fs::metadata(&place.file).unwrap().modified().unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_prune_that_empties_the_file_removes_it_and_the_folder_it_leaves_empty() {
+        let (_dir, place) = setup();
+        let comments = place.file.parent().unwrap().to_path_buf();
+        update(&place, add("only"), now()).unwrap();
+        resolve(&place, 1);
+        prune(&place).unwrap();
+        assert!(!comments.exists());
+        assert!(place.page.exists());
+        assert_eq!(read(&place).unwrap(), CommentFile::default());
+    }
+
+    #[test]
+    fn a_prune_that_empties_the_file_keeps_a_folder_that_holds_anything_else() {
+        let (_dir, place) = setup();
+        let comments = place.file.parent().unwrap().to_path_buf();
+        update(&place, add("only"), now()).unwrap();
+        resolve(&place, 1);
+        fs::write(comments.join("other.jsonl"), "keep").unwrap();
+        prune(&place).unwrap();
+        assert_eq!(entries(&comments), ["other.jsonl"]);
+    }
+
+    #[test]
+    fn a_delete_of_the_last_comment_does_not_remove_the_folder() {
+        let (_dir, place) = setup();
+        let comments = place.file.parent().unwrap().to_path_buf();
+        update(&place, add("only"), now()).unwrap();
+        let id = read(&place).unwrap().comments[0].id;
+        update(&place, Op::Delete { id }, now()).unwrap();
+        assert!(comments.is_dir(), "only a prune tidies the folder");
     }
 
     #[test]

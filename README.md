@@ -51,6 +51,7 @@ unbuilt serve .
 | `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints the open comments of every board, with the files and the place each one points at. |
 | `unbuilt comments reply DIR PRODUCT BOARD ID TEXT` | Adds a reply by the agent. |
 | `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks a comment resolved. `reopen` takes the same arguments and marks it open. |
+| `unbuilt comments prune DIR [--board NAME] [--dry-run]` | Removes every resolved comment from the comment files. With `--dry-run` it says what it would remove and writes nothing. |
 | `unbuilt comments check DIR` | Prints each comment file that is broken, and each comment that points at something its board no longer has. |
 | `unbuilt guide` | Prints the instructions for a coding agent that works in a design folder. |
 

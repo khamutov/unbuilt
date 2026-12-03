@@ -113,3 +113,11 @@ You now have a working design folder that still draws Almanac. Change the title 
 
 5. Run `unbuilt comments check .`.
 6. Commit the comment file, `acme/comments/<board>.jsonl`, in the same commit as the change that answers it.
+7. Later, remove the resolved comments, in a commit after the one that answered them. Their answers stay in git history. See what would go, then prune:
+
+	```sh
+	unbuilt comments prune . --dry-run
+	unbuilt comments prune .
+	```
+
+	Each command prints one line for each comment file with a resolved comment, and a total. When a comment file is broken, `prune` prints the problems and writes nothing. Commit the changed files. [The comments reference](comments.md#pruning-resolved-comments) says what a prune keeps.

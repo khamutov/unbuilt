@@ -4,7 +4,7 @@
 use crate::board::{Board, Frame};
 use crate::comments::{Comment, Pin, scan};
 use crate::names::{BoardName, ProductName};
-use crate::paths::{Design, Found};
+use crate::paths::{Design, Found, Place};
 use crate::refusal::Refusal;
 use std::fmt;
 use std::fs;
@@ -53,28 +53,32 @@ pub fn check(design: &Design) -> io::Result<Report> {
     Ok(report)
 }
 
-/// The number of comments read from one file, and its problems as (line, message).
-fn check_file(design: &Design, found: &Found) -> (usize, Vec<(usize, String)>) {
-    let (product, board) = match (
+/// The place of the board that a comment file belongs to, or the message for line 1 when the file
+/// cannot be tied to one.
+pub fn locate(design: &Design, found: &Found) -> Result<Place, String> {
+    let (Ok(product), Ok(board)) = (
         ProductName::parse(&found.product),
         BoardName::parse(&found.board),
-    ) {
-        (Ok(product), Ok(board)) => (product, board),
-        _ => {
-            let message = "the product and the file name must be lower case words joined by \
-                           dashes, so no board has this name";
-            return (0, vec![(1, message.to_owned())]);
-        }
+    ) else {
+        return Err(
+            "the product and the file name must be lower case words joined by \
+                    dashes, so no board has this name"
+                .to_owned(),
+        );
     };
-    let place = match design.place(&product, &board) {
+    design.place(&product, &board).map_err(|refusal| match refusal {
+        Refusal::NotFound(_) => format!(
+            "there is no board {product}/boards/{board}.html, so these comments point at nothing"
+        ),
+        refusal => refusal.to_string(),
+    })
+}
+
+/// The number of comments read from one file, and its problems as (line, message).
+fn check_file(design: &Design, found: &Found) -> (usize, Vec<(usize, String)>) {
+    let place = match locate(design, found) {
         Ok(place) => place,
-        Err(Refusal::NotFound(_)) => {
-            let message = format!(
-                "there is no board {product}/boards/{board}.html, so these comments point at nothing"
-            );
-            return (0, vec![(1, message)]);
-        }
-        Err(refusal) => return (0, vec![(1, refusal.to_string())]),
+        Err(message) => return (0, vec![(1, message)]),
     };
     let Ok(data) = fs::read(&place.file) else {
         return (0, vec![(1, "the file cannot be read".to_owned())]);

@@ -41,6 +41,8 @@ pub enum Op {
     Delete {
         id: CommentId,
     },
+    /// Delete every resolved comment, as if each had been deleted in turn.
+    Prune,
 }
 
 /// The file after an operation, or the reason it cannot be made. A file is changed only by this
@@ -80,15 +82,31 @@ pub fn apply(mut file: CommentFile, op: Op, at: Stamp) -> Result<CommentFile, Re
                 }
             }
         }
-        Op::Delete { id } => {
-            let position = file.position(id)?;
-            file.comments.remove(position);
-            let gone = file.retired.map_or(id, |retired| retired.max(id));
-            let top = file.comments.iter().map(|c| c.id).max();
-            file.retired = top.filter(|top| gone > *top).map(|_| gone);
+        Op::Delete { id } => remove(&mut file, id)?,
+        Op::Prune => {
+            let resolved: Vec<CommentId> = file
+                .comments
+                .iter()
+                .filter(|c| c.status == Status::Resolved)
+                .map(|c| c.id)
+                .collect();
+            for id in resolved {
+                remove(&mut file, id)?;
+            }
         }
     }
     Ok(file)
+}
+
+/// Removes a comment with its replies. The file keeps the number back when the comment was above
+/// every comment left.
+fn remove(file: &mut CommentFile, id: CommentId) -> Result<(), Refusal> {
+    let position = file.position(id)?;
+    file.comments.remove(position);
+    let gone = file.retired.map_or(id, |retired| retired.max(id));
+    let top = file.comments.iter().map(|c| c.id).max();
+    file.retired = top.filter(|top| gone > *top).map(|_| gone);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -171,6 +189,83 @@ mod tests {
         let file = apply(file, Op::Delete { id: id(2) }, at).unwrap();
         assert_eq!(file.retired, Some(id(3)));
         assert_eq!(file.next_id(), Some(id(4)));
+    }
+
+    fn resolved(file: CommentFile, numbers: &[i64]) -> CommentFile {
+        numbers.iter().fold(file, |file, n| {
+            let op = Op::SetStatus {
+                id: id(*n),
+                to: Status::Resolved,
+                by: Author::Agent,
+                note: Some(Text::parse("done").unwrap()),
+            };
+            apply(file, op, stamp("2026-12-01T11:00:00Z")).unwrap()
+        })
+    }
+
+    #[test]
+    fn a_prune_is_a_delete_of_every_resolved_comment_in_any_order() {
+        let at = stamp("2026-12-01T12:00:00Z");
+        for mask in 0..(1 << 5) {
+            let numbers: Vec<i64> = (1..=5).filter(|n| mask & (1 << (n - 1)) != 0).collect();
+            let file = resolved(with_comments(5), &numbers);
+            let delete_each = |order: Vec<i64>| {
+                order.into_iter().fold(file.clone(), |file, n| {
+                    apply(file, Op::Delete { id: id(n) }, at).unwrap()
+                })
+            };
+            let pruned = apply(file.clone(), Op::Prune, at).unwrap();
+            assert_eq!(
+                pruned,
+                delete_each(numbers.clone()),
+                "resolved {numbers:?}, deleted from the lowest number"
+            );
+            assert_eq!(
+                pruned,
+                delete_each(numbers.iter().rev().copied().collect()),
+                "resolved {numbers:?}, deleted from the highest number"
+            );
+            let kept: Vec<u32> = (1..=5)
+                .filter(|n| !numbers.contains(&i64::from(*n)))
+                .collect();
+            assert_eq!(ids(&pruned), kept, "resolved {numbers:?}");
+        }
+    }
+
+    #[test]
+    fn a_prune_keeps_the_open_comments_whole_and_takes_the_replies_of_a_resolved_one() {
+        let at = stamp("2026-12-01T12:00:00Z");
+        let file = resolved(with_comments(3), &[2]);
+        assert_eq!(file.comments[1].replies.len(), 1);
+        let open = [file.comments[0].clone(), file.comments[2].clone()];
+        let pruned = apply(file, Op::Prune, at).unwrap();
+        assert_eq!(pruned.comments, open);
+        assert_eq!(pruned.retired, None, "3 is still there to hold 3 back");
+    }
+
+    #[test]
+    fn a_prune_keeps_the_number_of_the_top_resolved_comment_back() {
+        let at = stamp("2026-12-01T12:00:00Z");
+        let pruned = apply(resolved(with_comments(3), &[3]), Op::Prune, at).unwrap();
+        assert_eq!(ids(&pruned), [1, 2]);
+        assert_eq!(pruned.retired, Some(id(3)));
+        assert_eq!(pruned.next_id(), Some(id(4)));
+
+        let held = apply(pruned, Op::Delete { id: id(1) }, at).unwrap();
+        assert_eq!(held.retired, Some(id(3)));
+        let again = apply(resolved(held, &[2]), Op::Prune, at).unwrap();
+        assert!(again.comments.is_empty());
+        assert_eq!(again.retired, None, "no comment is left to hold a number");
+    }
+
+    #[test]
+    fn a_prune_of_nothing_resolved_changes_nothing() {
+        let at = stamp("2026-12-01T12:00:00Z");
+        let held = apply(with_comments(3), Op::Delete { id: id(3) }, at).unwrap();
+        assert_eq!(held.retired, Some(id(3)));
+        assert_eq!(apply(held.clone(), Op::Prune, at).unwrap(), held);
+        let empty = CommentFile::default();
+        assert_eq!(apply(empty.clone(), Op::Prune, at).unwrap(), empty);
     }
 
     #[test]

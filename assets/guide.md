@@ -142,6 +142,7 @@ unbuilt comments reply . almanac month 1 "Bigger than the date, or as big?"
 6. `unbuilt comments reopen . almanac month 1` opens a resolved comment again, and takes `--note` as well.
 7. Run `unbuilt comments check .`. It prints each problem as `FILE:LINE: [comment] MESSAGE`. Fix the board or tell the reviewer.
 8. Commit the comment file in the same commit as the change that answers it.
+9. Leave a resolved comment in its file. Its answer has to reach git first. When you are asked to clear the resolved comments, run `unbuilt comments prune .` and commit the result on its own, after the commit that answered them. With `--dry-run` it prints what would go and writes nothing.
 
 ## Never do these
 

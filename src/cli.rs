@@ -4,16 +4,16 @@
 //! `unbuilt guide` prints the instructions for a coding agent. Every command writes its answer to
 //! the writers it is given, so the whole of it runs in a test without a process.
 
-use crate::check::check;
-use crate::comments::{Author, Comment, Op, Pin, Status, Text};
+use crate::check::{Problem, check, locate};
+use crate::comments::{Author, Comment, CommentFile, Op, Pin, Status, Text, apply};
 use crate::generate::{self, Emitter, Outcome, Request};
 use crate::lint;
 use crate::names::{BoardName, ProductName};
-use crate::paths::{Design, Place};
+use crate::paths::{Design, Found, Place};
 use crate::server::Server;
 use crate::settings;
 use crate::stamp::Stamp;
-use crate::store::{self, StoreError};
+use crate::store::{self, Changed, StoreError};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::ffi::OsString;
@@ -113,6 +113,17 @@ enum CommentsCommand {
         id: i64,
         #[arg(long, value_name = "TEXT")]
         note: Option<String>,
+    },
+    /// Remove every resolved comment. The answer stays in git, in the commit that resolved it.
+    Prune {
+        /// The design folder.
+        dir: PathBuf,
+        /// Only this board, by its file name without `.html`.
+        #[arg(long, value_name = "NAME")]
+        board: Option<String>,
+        /// Say what would be removed, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Fail when a comment file is broken or a comment points at nothing its board has.
     Check {
@@ -299,6 +310,7 @@ fn comments(command: CommentsCommand, out: &mut dyn Write, err: &mut dyn Write) 
         | CommentsCommand::Reply { dir, .. }
         | CommentsCommand::Resolve { dir, .. }
         | CommentsCommand::Reopen { dir, .. }
+        | CommentsCommand::Prune { dir, .. }
         | CommentsCommand::Check { dir } => dir.clone(),
     };
     let Ok(design) = Design::open(&dir) else {
@@ -359,6 +371,9 @@ fn comments(command: CommentsCommand, out: &mut dyn Write, err: &mut dyn Write) 
                 out,
                 err,
             )
+        }
+        CommentsCommand::Prune { board, dry_run, .. } => {
+            prune(&design, &dir, board.as_deref(), dry_run, out, err)
         }
         CommentsCommand::Check { .. } => run_check(&design, &dir, out, err),
     }
@@ -490,6 +505,34 @@ struct Listed<'a> {
     comment: &'a Comment,
 }
 
+/// The comment files that `--board` keeps, or all of them, in path order. A refusal is printed
+/// already, and the `Err` is the exit code.
+fn selected_files(
+    design: &Design,
+    dir: &Path,
+    only: Option<&str>,
+    err: &mut dyn Write,
+) -> Result<Vec<Found>, u8> {
+    let only = match only.map(BoardName::parse).transpose() {
+        Ok(only) => only,
+        Err(refusal) => {
+            writeln!(err, "error: {refusal}").ok();
+            return Err(1);
+        }
+    };
+    let files = match design.comment_files() {
+        Ok(files) => files,
+        Err(error) => {
+            writeln!(err, "error: {} could not be read ({error})", dir.display()).ok();
+            return Err(1);
+        }
+    };
+    Ok(files
+        .into_iter()
+        .filter(|file| only.as_ref().is_none_or(|only| only.as_str() == file.board))
+        .collect())
+}
+
 fn list(
     design: &Design,
     dir: &Path,
@@ -499,29 +542,13 @@ fn list(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let only = match only.map(BoardName::parse).transpose() {
-        Ok(only) => only,
-        Err(refusal) => {
-            writeln!(err, "error: {refusal}").ok();
-            return 1;
-        }
-    };
-    let files = match design.comment_files() {
+    let files = match selected_files(design, dir, only, err) {
         Ok(files) => files,
-        Err(error) => {
-            writeln!(err, "error: {} could not be read ({error})", dir.display()).ok();
-            return 1;
-        }
+        Err(code) => return code,
     };
     let mut found: Vec<(ProductName, BoardName, Vec<Comment>)> = Vec::new();
     let mut failed = false;
     for file in files {
-        if only
-            .as_ref()
-            .is_some_and(|only| only.as_str() != file.board)
-        {
-            continue;
-        }
         let shown = format!("{}/comments/{}.jsonl", file.product, file.board);
         let read = (|| -> Result<_, StoreError> {
             let product = ProductName::parse(&file.product)?;
@@ -602,6 +629,169 @@ fn list(
         .ok();
     }
     u8::from(failed)
+}
+
+/// Removes the resolved comments of every selected file, and says so with a line for each file
+/// that changed. Every file is read before one is written, so a file that cannot be pruned stops
+/// the run with nothing changed. A write that fails later leaves the files before it pruned, and
+/// a second run does the rest.
+fn prune(
+    design: &Design,
+    dir: &Path,
+    only: Option<&str>,
+    dry_run: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let files = match selected_files(design, dir, only, err) {
+        Ok(files) => files,
+        Err(code) => return code,
+    };
+    let read = match read_all(design, &files) {
+        Ok(read) => read,
+        Err(problems) => {
+            for problem in &problems {
+                writeln!(err, "{problem}").ok();
+            }
+            writeln!(
+                err,
+                "{} problem(s) in the comments of {}",
+                problems.len(),
+                dir.display()
+            )
+            .ok();
+            writeln!(
+                err,
+                "error: nothing was removed. `unbuilt comments check DIR` lists every problem"
+            )
+            .ok();
+            return 1;
+        }
+    };
+
+    let (mut removed, mut staying, mut changed_files) = (0, 0, 0);
+    for (place, before) in read {
+        let label = format!("{}/{}", place.product, place.board);
+        let done = if dry_run {
+            apply(before.clone(), Op::Prune, Stamp::now())
+                .map(|after| Changed { before, after })
+                .map_err(StoreError::from)
+        } else {
+            store::prune(&place)
+        };
+        let changed = match done {
+            Ok(changed) => changed,
+            Err(error) => {
+                writeln!(err, "error: {label}: {}", store_message(&error)).ok();
+                return 1;
+            }
+        };
+        let (gone, stays) = (
+            changed.before.comments.len() - changed.after.comments.len(),
+            changed.after.comments.len(),
+        );
+        staying += stays;
+        if gone == 0 {
+            continue;
+        }
+        removed += gone;
+        changed_files += 1;
+        let (verb, file_gone) = if dry_run {
+            ("Would remove", "the file would be removed")
+        } else {
+            ("Removed", "the file is removed")
+        };
+        let then = if stays == 0 {
+            format!(", so {file_gone}")
+        } else {
+            String::new()
+        };
+        writeln!(
+            out,
+            "{verb} {} from {label}. {}{then}.",
+            resolved(gone),
+            stay_words(stays, dry_run)
+        )
+        .ok();
+    }
+    if changed_files == 0 {
+        writeln!(
+            out,
+            "Nothing to remove: no resolved comment (in {}).",
+            dir.display()
+        )
+        .ok();
+    } else if dry_run {
+        writeln!(
+            out,
+            "Would remove {} from {changed_files} file{}. {}. Nothing was written.",
+            resolved(removed),
+            plural(changed_files),
+            stay_words(staying, true)
+        )
+        .ok();
+    } else {
+        writeln!(
+            out,
+            "Removed {} from {changed_files} file{}. {}.",
+            resolved(removed),
+            plural(changed_files),
+            stay_words(staying, false)
+        )
+        .ok();
+    }
+    0
+}
+
+/// Every selected file with its comments, or the problems of the files that cannot be pruned, as
+/// `check` words them.
+fn read_all(design: &Design, files: &[Found]) -> Result<Vec<(Place, CommentFile)>, Vec<Problem>> {
+    let mut read = Vec::new();
+    let mut problems = Vec::new();
+    for found in files {
+        let file = format!("{}/comments/{}.jsonl", found.product, found.board);
+        let problem = |line, message| Problem {
+            file: file.clone(),
+            line,
+            message,
+        };
+        match locate(design, found) {
+            Err(message) => problems.push(problem(1, message)),
+            Ok(place) => match store::read(&place) {
+                Ok(content) => read.push((place, content)),
+                Err(StoreError::Broken(broken)) => problems.extend(
+                    broken
+                        .0
+                        .into_iter()
+                        .map(|line| problem(line.line, line.message)),
+                ),
+                Err(_) => problems.push(problem(1, "the file cannot be read".to_owned())),
+            },
+        }
+    }
+    if problems.is_empty() {
+        Ok(read)
+    } else {
+        Err(problems)
+    }
+}
+
+fn resolved(count: usize) -> String {
+    format!("{count} resolved comment{}", plural(count))
+}
+
+/// "None stay", "1 comment stays" or "2 comments would stay".
+fn stay_words(count: usize, would: bool) -> String {
+    let who = match count {
+        0 => "None".to_owned(),
+        count => format!("{count} comment{}", plural(count)),
+    };
+    let verb = match (would, count == 1) {
+        (true, _) => "would stay",
+        (false, true) => "stays",
+        (false, false) => "stay",
+    };
+    format!("{who} {verb}")
 }
 
 fn plural(count: usize) -> &'static str {

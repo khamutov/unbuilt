@@ -18,7 +18,7 @@ The comments of a board are one file, `<product>/comments/<board>.jsonl`, such a
 
 | Key | Type | Meaning |
 |---|---|---|
-| `id` | A whole number from 1 to 1000000000 | The number on the pin. No two comments of a file share one, and a number is never used twice. See [the deleted number](#the-deleted-number). |
+| `id` | A whole number from 1 to 1000000000 | The number on the pin. No two comments of a file share one, and a number is not used again while the file exists. See [the deleted number](#the-deleted-number). |
 | `status` | `"open"` or `"resolved"` | A new comment is open. |
 | `flow` | A string | The `id` of the row, the `section.board-flow`, that the pin is in. A letter or a digit, then letters, digits and `_ . : -`, at most 100 characters. |
 | `screen` | A string or `null` | The file name of the screen page that the pin is on, such as `"month-notes.html"`. `null` for a pin on the board outside any frame. |
@@ -52,7 +52,7 @@ The address `<product>/boards/<board>.html#comment-<id>` opens the board at the 
 
 ## The operations
 
-Six operations change a file. Each runs under a lock from the read of the file to its rename, and the lock also holds against an `unbuilt comments` command in another process.
+Seven operations change a file. Each runs under a lock from the read of the file to its rename, and the lock also holds against an `unbuilt comments` command in another process.
 
 | Operation | What it does | HTTP `op` | Command |
 |---|---|---|---|
@@ -62,6 +62,7 @@ Six operations change a file. Each runs under a lock from the read of the file t
 | Resolve | Sets the status to `resolved`. A note becomes a reply, when the status changes. | `resolve`, by `reviewer` | `resolve`, by `agent` |
 | Reopen | Sets the status to `open`, in the same way. | `reopen`, by `reviewer` | `reopen`, by `agent` |
 | Delete | Removes the comment and its replies. | `delete` | None. |
+| Prune | Deletes every resolved comment, as if each had been deleted in turn. | None. | `prune` |
 
 A text is trimmed before it is checked. A resolve of a resolved comment, and a reopen of an open one, change nothing and succeed. The server and the commands do not check that `flow`, `screen`, `width` and `theme` exist on the board. `unbuilt comments check` does.
 
@@ -164,6 +165,7 @@ The commands take the design folder `DIR`, and `PRODUCT` and `BOARD` are names a
 | `unbuilt comments reply DIR PRODUCT BOARD ID TEXT` | Adds a reply by `agent`. Write `--` before a `TEXT` that starts with a dash. |
 | `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks the comment resolved. The note becomes a reply by `agent`. |
 | `unbuilt comments reopen DIR PRODUCT BOARD ID [--note TEXT]` | Marks the comment open. The note becomes a reply by `agent`. |
+| `unbuilt comments prune DIR [--board NAME] [--dry-run]` | Removes every resolved comment, with its replies, from every comment file. `--board NAME` prunes one board only. `--dry-run` says what it would remove and writes nothing. See [pruning](#pruning-resolved-comments). |
 | `unbuilt comments check DIR` | Prints a problem for each line that is not a comment, each number used twice, each file of a board that does not exist, and each comment whose `flow`, `screen`, `width` or `theme` its board does not have. |
 
 `list` prints each comment like this:
@@ -192,6 +194,23 @@ almanac/comments/month.jsonl:3: [comment] flow nope is not a flow of this board 
 ```
 
 A change prints one line, such as `Resolved comment 1 on almanac/month.`. A resolve of a resolved comment prints ``Nothing changed: comment 1 on almanac/month is already resolved. Use `reply` to add to it.``
+
+### Pruning resolved comments
+
+A resolved comment stays in its file until someone removes it. Its answer is already in git, in the commit that resolved it. So prune the resolved comments from time to time, in a commit after the one that answered them. `git log -p -- almanac/comments/month.jsonl` still shows each comment and its answer.
+
+`prune` deletes every resolved comment of every comment file under `DIR`. An open comment keeps its line, byte for byte. A prune works as a [delete](#the-operations) of each resolved comment. The comments stay in the order of their `id`. When the largest number of a file was resolved, the file keeps it on the `{"deleted":N}` line, as [after a delete](#the-deleted-number). When no comment is left in a file, the file is removed, and its numbers start again at 1. The `comments` folder goes too, when nothing else is in it.
+
+`prune` reads every file before it writes one. A file that is broken, or whose board has no page, stops the run. The command prints each problem as `check` does, writes nothing, and exits with 1. `--board NAME` selects boards as `list` does, so a broken file of another board does not stop it.
+
+It prints one line for each file it changed, in path order, then a total. The total counts every comment that stays in the files it looked at.
+
+```
+Removed 2 resolved comments from almanac/month. 1 comment stays.
+Removed 2 resolved comments from 1 file. 1 comment stays.
+```
+
+With `--dry-run`, each line says `Would remove` and the last one ends with `Nothing was written.` When no comment is resolved, `prune` prints `Nothing to remove: no resolved comment (in DIR).` and exits with 0, so a second run changes nothing.
 
 | Exit code | When |
 |---|---|
