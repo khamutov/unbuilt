@@ -2125,10 +2125,14 @@ mod markup {
 /// the test process, so that nothing is left spinning.
 mod hostile {
     use super::*;
-    use std::sync::mpsc;
+    use std::sync::{Mutex, PoisonError, mpsc};
     use std::time::{Duration, Instant};
 
     const MEGABYTE: usize = 1_000_000;
+
+    /// The tests of one binary run side by side, and a read that shares the cores with twelve
+    /// other megabytes is slow for a reason that is not the check's. One read is timed at a time.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     /// Checks a folder that holds the file at `name`, and returns how long it took.
     fn read(name: &str, text: String) -> Duration {
@@ -2137,6 +2141,7 @@ mod hostile {
         let folder = fixture.dir.path().to_owned();
         let settings = fixture.settings();
         let (done, wait) = mpsc::channel();
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         let started = Instant::now();
         std::thread::spawn(move || {
             let report = lint::check(&folder, &settings);
