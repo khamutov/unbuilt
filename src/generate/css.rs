@@ -611,6 +611,7 @@ html:has(#theme-dark:checked) [data-pin="light"] {
         let header = crate::generate::chrome::render(
             &build(&paged()),
             &crate::generate::chrome::PagePath::root("index.html"),
+            &[],
         );
         for choice in Choice::ALL {
             assert!(

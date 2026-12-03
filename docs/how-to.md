@@ -54,7 +54,7 @@ You need unbuilt [installed](../README.md#install), a clone of its repository, a
 
 7. Run `unbuilt serve .` and open the address it prints.
 
-You now have a working design folder that still draws Almanac. Change the title and the text of `acme/index.html`, then replace the tokens, the components, the screens and the board with your own, using the guides below. Delete a page you do not need, and remove its link from the index.
+You now have a working design folder that still draws Almanac. Change the title and the text of `acme/index.html`, then replace the tokens, the components, the screens and the boards with your own, using the guides below. Delete a page you do not need, and remove its link from the index.
 
 ## Add a component
 
@@ -71,10 +71,10 @@ You now have a working design folder that still draws Almanac. Change the title 
 1. Draw every part of the screen that no component has yet, as a component first.
 2. Write the screen, `acme/screens/<name>.html`. Copy a screen of the example. Link `../tokens.css`, `../themes.css`, `../components/base.css`, the stylesheet of each component it uses, and `screen.css`. Keep `<span id="pin-light"></span><span id="pin-dark"></span>` at the start of the body.
 3. Copy the markup of each component from its page. Link to another screen by its file. Write a link to a screen that is not drawn as `href="#"` with `title="Not drawn yet"`.
-4. Choose the board of the screen's flow. To start a new board, copy `boards/month.html`, keep its chrome markers and its `<script src="../board.js"></script>`, and link it in `<section id="screens">` of the index.
+4. Choose the board of the screen's flow. To start a new board, copy `boards/month.html`, keep its chrome markers and its `<script src="../board.js"></script>`, give it an `<h1>`, which names it in the list of boards, and link it in `<section id="screens">` of the index. The order of the links is the order of the list.
 5. Add a row for the screen to the board. A row is a `<section class="board-flow">` with an `id` and an `<h2>`. In it, add a frame for each width. A frame has two iframes of the screen, one with `data-pin="light"` and `#pin-light` at the end of its `src`, and one with `data-pin="dark"` and `#pin-dark`. [The markup of a board](boards.md#the-markup-of-a-board) shows a whole row.
 6. Set the `height` of each frame's iframes so that the whole screen fits at that width.
-7. If you made a new board, run the `generate` command.
+7. If you made a new board, run the `generate` command. It adds the board to the list in the header of every board.
 8. Run `unbuilt check .`. The rule `board` fails until a frame shows the new screen.
 9. Open the board with `unbuilt serve .`. Look at each frame in both themes, and open the screen full-window.
 

@@ -98,3 +98,52 @@ pub fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
     walk(root, root, &mut files);
     files
 }
+
+/// One link of the list of boards in a board's header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub href: String,
+    pub title: String,
+    /// The link carries `aria-current="page"`.
+    pub current: bool,
+}
+
+/// The links of the list of boards (`nav.board-boards`) in a page, in order, or none when the page
+/// has no such list.
+pub fn board_list(page: &str) -> Option<Vec<Listed>> {
+    use unbuilt::html::{Token, tokenize};
+    let mut found = None;
+    let mut inside = false;
+    let mut reading = false;
+    for token in tokenize(page) {
+        match token {
+            Token::Start { name, attrs, .. } if name == "nav" => {
+                inside = attrs
+                    .get("class")
+                    .is_some_and(|c| c.split_whitespace().any(|c| c == "board-boards"));
+                if inside {
+                    found.get_or_insert_with(Vec::new);
+                }
+            }
+            Token::End { name, .. } if name == "nav" => inside = false,
+            Token::Start { name, attrs, .. } if name == "a" && inside => {
+                reading = true;
+                if let Some(links) = found.as_mut() {
+                    links.push(Listed {
+                        href: attrs.get("href").unwrap_or_default().to_owned(),
+                        title: String::new(),
+                        current: attrs.get("aria-current") == Some("page"),
+                    });
+                }
+            }
+            Token::End { name, .. } if name == "a" => reading = false,
+            Token::Text { text, .. } if reading => {
+                if let Some(last) = found.as_mut().and_then(|links| links.last_mut()) {
+                    last.title.push_str(&text);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}

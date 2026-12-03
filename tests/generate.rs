@@ -2,7 +2,10 @@
 
 //! `unbuilt generate` as a person runs it: the whole command line, on files in a folder.
 
+mod common;
+
 use clap::ValueEnum;
+use common::{Listed, board_list};
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -674,5 +677,190 @@ mod chrome {
         let ran = design(&["generate", &source, "--chrome", &missing]);
         assert_eq!(ran.code, 2);
         assert!(ran.err.contains("nope"), "{}", ran.err);
+    }
+
+    /// A board page with the markers and, when given, an `h1`.
+    fn board(h1: Option<&str>) -> String {
+        let heading = h1
+            .map(|text| format!("<h1>{text}</h1>\n"))
+            .unwrap_or_default();
+        format!("<body>\n<!-- chrome:begin -->\n<!-- chrome:end -->\n{heading}</body>\n")
+    }
+
+    /// An index with the markers that links the boards named, in that order.
+    fn index(boards: &[&str]) -> String {
+        let links: String = boards
+            .iter()
+            .map(|file| format!("<a href=\"boards/{file}\">{file}</a>\n"))
+            .collect();
+        format!("<body>\n<!-- chrome:begin -->\n<!-- chrome:end -->\n{links}</body>\n")
+    }
+
+    fn listed(href: &str, title: &str, current: bool) -> Listed {
+        Listed {
+            href: href.to_owned(),
+            title: title.to_owned(),
+            current,
+        }
+    }
+
+    /// What the list of boards in the header of `page` has to say when `this` is the page.
+    fn expected(boards: &[(&str, &str)], this: &str) -> Vec<Listed> {
+        boards
+            .iter()
+            .map(|(file, title)| listed(file, title, *file == this))
+            .collect()
+    }
+
+    fn stale(ran: &Ran, tree: &Tree) -> Vec<String> {
+        let root = format!("{}/", tree.arg("design/p"));
+        ran.out
+            .lines()
+            .filter(|line| line.starts_with("STALE"))
+            .filter_map(|line| line.rsplit_once(&root).map(|(_, page)| page.to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn each_board_lists_the_boards_in_the_order_of_the_index_with_the_title_of_each() {
+        let tree = pages(SMALL);
+        tree.put("design/p/index.html", &index(&["week.html", "day.html"]));
+        tree.put("design/p/boards/day.html", &board(Some("Day")));
+        tree.put(
+            "design/p/boards/month.html",
+            &board(Some("Month\n  &amp; <em>more</em>")),
+        );
+        tree.put("design/p/boards/week.html", &board(Some("Week")));
+        tree.put("design/p/boards/plain.html", &board(None));
+        let ran = stamp(&tree, &[]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let order = [
+            ("week.html", "Week"),
+            ("day.html", "Day"),
+            ("month.html", "Month & more"),
+            ("plain.html", "plain"),
+        ];
+        for (file, _) in order {
+            let page = tree.read(&format!("design/p/boards/{file}"));
+            assert_eq!(board_list(&page), Some(expected(&order, file)), "{file}");
+        }
+    }
+
+    #[test]
+    fn with_no_index_the_boards_are_listed_by_file_name() {
+        let tree = pages(SMALL);
+        tree.put("design/p/boards/b.html", &board(Some("B")));
+        tree.put("design/p/boards/a.html", &board(Some("A")));
+        let ran = stamp(&tree, &[]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let page = tree.read("design/p/boards/b.html");
+        let order = [("a.html", "A"), ("b.html", "B")];
+        assert_eq!(board_list(&page), Some(expected(&order, "b.html")));
+    }
+
+    #[test]
+    fn a_product_with_one_board_has_no_list_and_a_page_outside_boards_never_has_one() {
+        let tree = pages(SMALL);
+        tree.put("design/p/index.html", &index(&["a.html"]));
+        tree.put("design/p/boards/a.html", &board(Some("A")));
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        assert_eq!(board_list(&tree.read("design/p/boards/a.html")), None);
+        tree.put("design/p/boards/b.html", &board(Some("B")));
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        assert!(board_list(&tree.read("design/p/boards/a.html")).is_some());
+        for page in ["index.html", "components/a.html"] {
+            let text = tree.read(&format!("design/p/{page}"));
+            assert_eq!(board_list(&text), None, "{page}");
+        }
+    }
+
+    #[test]
+    fn check_finds_every_board_stale_when_a_board_is_added_and_the_run_makes_them_current() {
+        let tree = pages(SMALL);
+        tree.put("design/p/boards/a.html", &board(Some("A")));
+        tree.put("design/p/boards/b.html", &board(Some("B")));
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        assert_eq!(stamp(&tree, &["--check"]).code, 0);
+        tree.put("design/p/boards/c.html", &board(Some("C")));
+        let ran = stamp(&tree, &["--check"]);
+        assert_eq!(ran.code, 1, "{}", ran.out);
+        assert_eq!(
+            stale(&ran, &tree),
+            ["boards/a.html", "boards/b.html", "boards/c.html"]
+        );
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        assert_eq!(stamp(&tree, &["--check"]).code, 0);
+        let page = tree.read("design/p/boards/a.html");
+        let order = [("a.html", "A"), ("b.html", "B"), ("c.html", "C")];
+        assert_eq!(board_list(&page), Some(expected(&order, "a.html")));
+    }
+
+    #[test]
+    fn check_finds_the_boards_stale_when_a_board_is_removed() {
+        let tree = pages(SMALL);
+        for (file, title) in [("a.html", "A"), ("b.html", "B"), ("c.html", "C")] {
+            tree.put(&format!("design/p/boards/{file}"), &board(Some(title)));
+        }
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        fs::remove_file(tree.path("design/p/boards/c.html")).unwrap();
+        let ran = stamp(&tree, &["--check"]);
+        assert_eq!(ran.code, 1, "{}", ran.out);
+        assert_eq!(stale(&ran, &tree), ["boards/a.html", "boards/b.html"]);
+        stamp(&tree, &[]);
+        let page = tree.read("design/p/boards/a.html");
+        let links = board_list(&page).unwrap();
+        assert_eq!(links.len(), 2, "{links:?}");
+        assert!(links.iter().all(|link| link.href != "c.html"));
+    }
+
+    #[test]
+    fn check_finds_the_boards_stale_when_a_board_is_renamed_by_its_h1() {
+        let tree = pages(SMALL);
+        tree.put("design/p/boards/a.html", &board(Some("A")));
+        tree.put("design/p/boards/b.html", &board(Some("B")));
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        tree.put("design/p/boards/b.html", &board(Some("Bee")));
+        let ran = stamp(&tree, &["--check"]);
+        assert_eq!(ran.code, 1, "{}", ran.out);
+        assert_eq!(stale(&ran, &tree), ["boards/a.html", "boards/b.html"]);
+        stamp(&tree, &[]);
+        let page = tree.read("design/p/boards/a.html");
+        let order = [("a.html", "A"), ("b.html", "Bee")];
+        assert_eq!(board_list(&page), Some(expected(&order, "a.html")));
+    }
+
+    #[test]
+    fn a_new_index_order_changes_the_list_of_every_board() {
+        let tree = pages(SMALL);
+        tree.put("design/p/boards/a.html", &board(Some("A")));
+        tree.put("design/p/boards/b.html", &board(Some("B")));
+        tree.put("design/p/index.html", &index(&["a.html", "b.html"]));
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        tree.put("design/p/index.html", &index(&["b.html", "a.html"]));
+        let ran = stamp(&tree, &["--check"]);
+        assert_eq!(ran.code, 1, "{}", ran.out);
+        let stale = stale(&ran, &tree);
+        assert!(stale.contains(&"boards/a.html".to_owned()), "{stale:?}");
+        assert!(stale.contains(&"boards/b.html".to_owned()), "{stale:?}");
+        assert_eq!(stamp(&tree, &[]).code, 0);
+        let page = tree.read("design/p/boards/a.html");
+        let order = [("b.html", "B"), ("a.html", "A")];
+        assert_eq!(board_list(&page), Some(expected(&order, "a.html")));
+    }
+
+    #[test]
+    fn each_folder_lists_the_boards_of_its_own_product() {
+        let tree = pages(SMALL);
+        tree.put("design/p/boards/a.html", &board(Some("A")));
+        tree.put("design/p/boards/b.html", &board(Some("B")));
+        tree.put("design/q/boards/c.html", &board(Some("C")));
+        let (p, q) = (tree.arg("design/p"), tree.arg("design/q"));
+        let source = tree.source();
+        let ran = design(&["generate", &source, "--chrome", &p, "--chrome", &q]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let page = tree.read("design/p/boards/a.html");
+        let order = [("a.html", "A"), ("b.html", "B")];
+        assert_eq!(board_list(&page), Some(expected(&order, "a.html")));
+        assert_eq!(board_list(&tree.read("design/q/boards/c.html")), None);
     }
 }

@@ -58,6 +58,7 @@ A board links `../tokens.css`, `../themes.css`, `../site.css` and `../board.css`
 |---|---|
 | `.board`, and one `.board-canvas` in it | The check, and `board.js`, which moves and scales the canvas. |
 | `section.board-flow` with an `id` | A row, which is one state of a flow. The check wants a unique `id`. `board.js` flies to it from the address, and a comment names it. |
+| The first `h1` of the page | The name of the board in the list of boards. A board with no `h1` is named by its file. See [moving between boards](#moving-between-boards). |
 | The `h2` of a row | The check wants text in it. The list of screens shows it. |
 | `figure.board-frame` | One frame. Its `.board-frame__name` and `.board-frame__size` name it in the list of screens. |
 | `.board-frame__open` with `data-pin` | A link that opens the screen full-window, in the theme the board shows. |
@@ -86,6 +87,25 @@ The header of every page that is not a screen has a Theme switch with three opti
 
 The header of a board also has a Zoom switch with two options, 50% and 100%, with the ids `zoom-50` and `zoom-100`. 50% is checked when the page opens. Without `board.js`, the switch sets the CSS `zoom` of each `.board-frame__stage`. The screen inside keeps its window, so only the drawing is smaller, and the captions keep their size. With `board.js`, the switch sets the zoom of the whole canvas.
 
+## Moving between boards
+
+A product with two boards or more lists its boards in the header of each board, so a person goes from one board to another without leaving the canvas. `unbuilt generate --chrome` writes the list after the header, as plain links:
+
+```html
+<nav class="board-boards ub-text-label-m" aria-label="Boards"><a href="month.html" aria-current="page">Month</a><a href="day.html">Day</a></nav>
+```
+
+The list is part of the header, so it sits between the chrome markers and `generate --check` finds a board stale when a board is added, removed or renamed. A product with one board has no list. Only a page directly in `boards/` has one.
+
+- **The name.** A board is named by the text of its first `h1`, with its entities read and its white space collapsed. A board with no `h1`, or an empty one, is named by its file name without `.html`.
+- **The order.** The boards come in the order in which the product's `index.html` first links to each one. A board that the index does not link to follows, by file name. With no `index.html`, all the boards are by file name. The rule [`index`](check.md#index) still wants every board linked.
+- **The current board.** Its link has `aria-current="page"`.
+- **The theme.** With the script, the theme a person picks on a board goes with them to the next board. The picker's links name it in their address, as in `day.html#theme-dark`, and a board opened at such an address starts in that theme. `board.js` keeps no store. The zoom and the place on the canvas start again on each board.
+- **Without the script.** The list is a quiet row of links under the header. It works from a file, too.
+- **With the script.** `board.js` takes the list out of the page and puts a picker at the top of the list of screens: a button with the name of this board. A click on it, or Enter, opens the links to every board under it, and a second click or Esc closes it. The current board is marked, and a click on it only closes the list. A choice is an ordinary navigation to the board's page, so Back returns. The arrow keys move between the links, and a click elsewhere or Tab out of the list closes it. The picker is hidden while the list of screens is closed. The list of screens comes before the canvas in the page, so Tab reaches the picker before the frames.
+
+The Theme and the Zoom choice do not carry over to the other board. Each board opens with the System theme and at the zoom that fits its width.
+
 ## What board.js adds
 
 `board.js` is the one script of the design. It has no dependency and keeps nothing between visits except what the address holds. It reaches only the server that served the page, for the comments of the board.
@@ -109,7 +129,7 @@ The script makes `.board` a window and `.board-canvas` one surface in it, which 
 | `[`, `ArrowUp` or `ArrowLeft` | Flies to the row before. |
 | `]`, `ArrowDown` or `ArrowRight` | Flies to the row after. |
 | `C` | Turns comment mode on or off. See [review comments](comments.md#what-a-board-shows). |
-| `Esc` | Drops an open comment form. If there is none, it leaves comment mode. If comment mode is off, it closes the open comment. |
+| `Esc` | Closes the list of boards if it is open. Otherwise it drops an open comment form. If there is none, it leaves comment mode. If comment mode is off, it closes the open comment. |
 
 A press moves nothing until the pointer has moved 4 pixels, so a click is still a click. No key acts while Ctrl, Cmd or Alt is held, or while a text field has the focus. An arrow key on a focused radio button moves the radio button.
 
@@ -127,4 +147,4 @@ An address that ends in the `id` of a row, such as `boards/month.html#month-empt
 
 ## A board without the script
 
-With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, the Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing.
+With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, the Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing. The list of boards is a row of links under the header.

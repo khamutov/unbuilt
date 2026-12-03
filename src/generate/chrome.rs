@@ -5,7 +5,12 @@
 //! reaches every page and `--check` finds a page that fell behind. A page that the generator
 //! writes has the same header from `render`. A screen has no header: it draws the app, so a page
 //! under `screens/` has no markers and the generator leaves it alone.
+//!
+//! A board's header also lists the boards of the product as plain links, so a person can go from
+//! one board to another with no script and from a file. `board.js` moves that list into the panel
+//! of the board.
 
+use super::board_links::BoardLink;
 use super::tokens::Mode;
 use super::{Build, esc};
 use std::fmt;
@@ -128,6 +133,15 @@ impl PagePath {
     pub fn is_screen(&self) -> bool {
         self.folder() == Some(SCREENS)
     }
+
+    /// The file name of a board, which is a page directly in `boards/`. The links to the other
+    /// boards are the names of their files, so a page deeper down has no such name.
+    pub fn board_file(&self) -> Option<&str> {
+        match self.0.as_slice() {
+            [folder, file] if folder == BOARDS => Some(file),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for PagePath {
@@ -193,8 +207,34 @@ fn switch(
     )
 }
 
-/// The marked header for `page`.
-pub fn render(build: &Build, page: &PagePath) -> String {
+/// The links to the boards of the product, which the header of a board has under its bar. The
+/// board that the page is carries `aria-current`. A product with one board has no list: there is
+/// nowhere to go.
+fn board_list(page: &PagePath, boards: &[BoardLink]) -> String {
+    let Some(this) = page.board_file().filter(|_| boards.len() > 1) else {
+        return String::new();
+    };
+    let links: String = boards
+        .iter()
+        .map(|board| {
+            let current = if board.file == this {
+                " aria-current=\"page\""
+            } else {
+                ""
+            };
+            format!(
+                "<a href=\"{}\"{current}>{}</a>",
+                esc(&board.file),
+                esc(&board.title)
+            )
+        })
+        .collect();
+    format!("<nav class=\"board-boards ub-text-label-m\" aria-label=\"Boards\">{links}</nav>\n")
+}
+
+/// The marked header for `page`. `boards` is every board of the product in the order to list
+/// them, which only the header of a board uses.
+pub fn render(build: &Build, page: &PagePath, boards: &[BoardLink]) -> String {
     let up = "../".repeat(page.depth());
     let links: String = NAV
         .iter()
@@ -229,13 +269,14 @@ pub fn render(build: &Build, page: &PagePath) -> String {
         );
     }
     let switches: String = switches.iter().map(|one| format!("{one}\n")).collect();
+    let boards = board_list(page, boards);
     format!(
         "{BEGIN}\n\
          <header class=\"site-header\">\n\
          <a class=\"site-title ub-text-title-s\" href=\"{up}index.html\">{} design</a>\n\
          <nav class=\"ub-text-label-m\">{links}</nav>\n\
          {switches}</header>\n\
-         {END}",
+         {boards}{END}",
         esc(&build.product)
     )
 }
@@ -290,7 +331,60 @@ mod tests {
     use crate::generate::testing::{SMALL, build};
 
     fn header(page: &str) -> String {
-        render(&build(SMALL), &PagePath::parse(page).unwrap())
+        header_with(page, &[])
+    }
+
+    fn header_with(page: &str, boards: &[BoardLink]) -> String {
+        render(&build(SMALL), &PagePath::parse(page).unwrap(), boards)
+    }
+
+    fn board(file: &str, title: &str) -> BoardLink {
+        BoardLink {
+            file: file.to_owned(),
+            title: title.to_owned(),
+        }
+    }
+
+    fn month_and_day() -> Vec<BoardLink> {
+        vec![board("month.html", "Month"), board("day.html", "Day")]
+    }
+
+    /// The links of the list of boards in a header, each as its address, its text and whether it
+    /// is marked as the page that holds it, or none when the header has no such list.
+    fn listed(text: &str) -> Option<Vec<(String, String, bool)>> {
+        use crate::html::{Token, tokenize};
+        let mut inside = false;
+        let mut seen = false;
+        let mut links: Vec<(String, String, bool)> = Vec::new();
+        let mut reading = false;
+        for token in tokenize(text) {
+            match token {
+                Token::Start { name, attrs, .. } if name == "nav" => {
+                    let boards = attrs
+                        .get("class")
+                        .is_some_and(|c| c.split_whitespace().any(|c| c == "board-boards"));
+                    inside = boards;
+                    seen |= boards;
+                }
+                Token::End { name, .. } if name == "nav" => inside = false,
+                Token::Start { name, attrs, .. } if name == "a" && inside => {
+                    reading = true;
+                    links.push((
+                        attrs.get("href").unwrap_or_default().to_owned(),
+                        String::new(),
+                        attrs.get("aria-current") == Some("page"),
+                    ));
+                }
+                Token::End { name, .. } if name == "a" => reading = false,
+                Token::Text { text, .. } if reading => {
+                    if let Some(last) = links.last_mut() {
+                        last.1.push_str(&text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        seen.then_some(links)
     }
 
     #[test]
@@ -325,8 +419,91 @@ mod tests {
     fn a_product_name_with_markup_is_escaped() {
         let mut built = build(SMALL);
         built.product = "A <b>&".to_owned();
-        let text = render(&built, &PagePath::root("index.html"));
+        let text = render(&built, &PagePath::root("index.html"), &[]);
         assert!(text.contains(">A &lt;b&gt;&amp; design</a>"));
+    }
+
+    #[test]
+    fn a_board_with_other_boards_in_its_product_lists_them_as_links_in_the_given_order() {
+        let text = header_with("boards/day.html", &month_and_day());
+        let links = listed(&text).unwrap();
+        let addresses: Vec<(&str, &str)> = links
+            .iter()
+            .map(|(href, title, _)| (href.as_str(), title.as_str()))
+            .collect();
+        assert_eq!(addresses, [("month.html", "Month"), ("day.html", "Day")]);
+        let header_end = text.find("</header>").unwrap();
+        let list = text.find("board-boards").unwrap();
+        assert!(header_end < list && list < text.find(END).unwrap());
+    }
+
+    #[test]
+    fn the_list_marks_the_board_that_holds_it_and_no_other() {
+        for (page, current) in [("boards/month.html", "Month"), ("boards/day.html", "Day")] {
+            let links = listed(&header_with(page, &month_and_day())).unwrap();
+            let marked: Vec<&str> = links
+                .iter()
+                .filter(|(_, _, current)| *current)
+                .map(|(_, title, _)| title.as_str())
+                .collect();
+            assert_eq!(marked, [current], "{page}");
+        }
+    }
+
+    #[test]
+    fn a_product_with_one_board_or_none_has_no_list() {
+        assert_eq!(
+            listed(&header_with(
+                "boards/month.html",
+                &[board("month.html", "Month")]
+            )),
+            None
+        );
+        assert_eq!(listed(&header_with("boards/month.html", &[])), None);
+        let one = header_with("boards/month.html", &[board("month.html", "Month")]);
+        assert_eq!(one, header("boards/month.html"));
+    }
+
+    #[test]
+    fn only_a_page_directly_in_boards_has_the_list() {
+        for page in [
+            "index.html",
+            "raw.html",
+            "components/field.html",
+            "boards/deeper/x.html",
+            "other/boards/x.html",
+        ] {
+            assert_eq!(listed(&header_with(page, &month_and_day())), None, "{page}");
+        }
+    }
+
+    #[test]
+    fn a_title_and_a_file_name_with_markup_are_escaped_and_read_back_as_they_were() {
+        let boards = [board("a&b.html", "Q & <A> \"B\""), board("c.html", "C")];
+        let text = header_with("boards/c.html", &boards);
+        let links = listed(&text).unwrap();
+        assert_eq!(links[0].0, "a&b.html");
+        assert_eq!(links[0].1, "Q & <A> \"B\"");
+        assert!(!text.contains("<A>"));
+        assert!(text.contains(">Q &amp; &lt;A&gt; &quot;B&quot;</a>"));
+    }
+
+    #[test]
+    fn the_list_is_a_labelled_navigation_that_takes_its_type_from_the_tool() {
+        let text = header_with("boards/month.html", &month_and_day());
+        assert!(text.contains(
+            "<nav class=\"board-boards ub-text-label-m\" aria-label=\"Boards\"><a href="
+        ));
+    }
+
+    #[test]
+    fn a_header_with_the_list_is_stamped_once_and_stays_as_it_is() {
+        let header = header_with("boards/month.html", &month_and_day());
+        let text = page_with(&header);
+        let once = stamp(&text, &header).unwrap();
+        assert_eq!(once, text);
+        let fewer = header_with("boards/month.html", &[]);
+        assert_eq!(stamp(&once, &fewer).unwrap(), page_with(&fewer));
     }
 
     #[test]

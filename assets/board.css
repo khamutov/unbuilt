@@ -12,6 +12,47 @@
   flex: none;
 }
 
+/* The boards of the product, as the header of a board lists them. A page with no script shows them as a quiet row of links under
+   the header. With a script, board.js takes the list out of the page and puts a picker in the panel, so while scripting is on the
+   row is not drawn at all, and it neither flashes before the script runs nor takes room after. */
+.board-boards {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 24px;
+  padding: 4px var(--ub-bar-pad);
+  background: var(--ub-sheet);
+  border-bottom: 1px solid var(--ub-rule);
+}
+
+.board-boards::before {
+  content: "Boards";
+  color: var(--ub-faint);
+}
+
+.board-boards a {
+  padding: 4px 0;
+  color: var(--ub-soft);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.board-boards a:hover {
+  color: var(--ub-ink);
+}
+
+.board-boards a[aria-current="page"] {
+  color: var(--ub-ink);
+  border-bottom-color: var(--ub-line);
+}
+
+@media (scripting: enabled) {
+  .board-boards {
+    display: none;
+  }
+}
+
 /* The canvas is the window under the header, and it scrolls. The page itself does not, so the header stays. */
 .board {
   flex: 1 1 auto;
@@ -207,6 +248,7 @@ html:has(#zoom-50:checked) .board {
 }
 
 .board-panel__toggle,
+.board-panel__picker,
 .board-panel__flow,
 .board-panel__frame,
 .board-toolbar__button {
@@ -226,8 +268,74 @@ html:has(#zoom-50:checked) .board {
   padding: 8px 12px;
 }
 
-/* The chevron points down while the list is open and right while it is closed. */
-.board-panel__toggle::after {
+/* The picker of another board is a button at the top of the panel, with the title of this board, and its links open under it. They
+   are on the panel and cover what is below, so the panel's own lists keep their place. */
+.board-panel__boards {
+  position: relative;
+  flex: none;
+  border-bottom: 1px solid var(--ub-rule);
+}
+
+.board-panel__picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+}
+
+.board-panel__kind {
+  flex: none;
+  color: var(--ub-faint);
+}
+
+.board-panel__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-panel__menu {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: min(320px, 60vh);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  touch-action: pan-y;
+  list-style: none;
+  background: var(--ub-sheet);
+  border-bottom: 1px solid var(--ub-rule);
+  border-radius: 0 0 var(--ub-radius) var(--ub-radius);
+  box-shadow: var(--ub-shadow);
+}
+
+.board-panel__menu[hidden] {
+  display: none;
+}
+
+.board-panel__board {
+  display: block;
+  padding: 4px 8px;
+  color: var(--ub-soft);
+  text-decoration: none;
+  border-radius: var(--ub-radius);
+}
+
+.board-panel__board[aria-current="page"] {
+  color: var(--ub-ink);
+  background: var(--ub-sunken);
+  box-shadow: inset 2px 0 0 var(--ub-line);
+}
+
+/* The chevron points down while the list is open and right while it is closed. The picker's points down, and up while its list is open. */
+.board-panel__toggle::after,
+.board-panel__picker::after {
   content: "";
   width: 6px;
   height: 6px;
@@ -240,6 +348,20 @@ html:has(#zoom-50:checked) .board {
 .board-panel[data-open="false"] .board-panel__toggle::after {
   margin: 0 4px 0 12px;
   transform: rotate(-45deg);
+}
+
+.board-panel__picker::after {
+  flex: none;
+  margin: -3px 2px 0 4px;
+}
+
+.board-panel__picker[aria-expanded="true"]::after {
+  margin: 3px 2px 0 4px;
+  transform: rotate(-135deg);
+}
+
+.board-panel[data-open="false"] .board-panel__boards {
+  display: none;
 }
 
 .board-panel[data-open="false"] .board-panel__list {
@@ -287,6 +409,8 @@ html:has(#zoom-50:checked) .board {
 }
 
 .board-panel__toggle:hover,
+.board-panel__picker:hover,
+.board-panel__board:hover,
 .board-panel__flow:hover,
 .board-panel__frame:hover,
 .board-toolbar__button:hover {
@@ -294,6 +418,8 @@ html:has(#zoom-50:checked) .board {
 }
 
 .board-panel__toggle:focus-visible,
+.board-panel__picker:focus-visible,
+.board-panel__board:focus-visible,
 .board-panel__flow:focus-visible,
 .board-panel__frame:focus-visible,
 .board-toolbar__button:focus-visible {

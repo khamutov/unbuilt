@@ -30,7 +30,7 @@ unbuilt check .
 unbuilt serve .
 ```
 
-`unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open the board from the Screens section of that page to pan, zoom and pin comments.
+`unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open a board from the Screens section of that page to pan, zoom and pin comments. The picker at the top of the panel at the left of a board goes to the other board.
 
 ## Commands
 

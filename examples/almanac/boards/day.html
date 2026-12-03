@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day - Almanac design</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../themes.css">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="../board.css">
+</head>
+<body class="board-page ub-text-body-m">
+<!-- chrome:begin (written by unbuilt generate, so edit nothing between the markers) -->
+<header class="site-header">
+<a class="site-title ub-text-title-s" href="../index.html">Almanac design</a>
+<nav class="ub-text-label-m"><a href="../raw.html">Raw tokens</a><a href="../semantic.html">Semantic tokens</a><a href="../index.html#components">Components</a><a href="../index.html#screens" aria-current="page">Screens</a></nav>
+<div class="site-switch ub-text-label-s" role="radiogroup" aria-labelledby="zoom-name"><span class="site-switch__name" id="zoom-name">Zoom</span><span class="site-switch__options"><input class="site-switch__input" type="radio" name="zoom" id="zoom-50" checked><label class="site-switch__option" for="zoom-50">50%</label><input class="site-switch__input" type="radio" name="zoom" id="zoom-100"><label class="site-switch__option" for="zoom-100">100%</label></span></div>
+<div class="site-switch ub-text-label-s" role="radiogroup" aria-labelledby="theme-name"><span class="site-switch__name" id="theme-name">Theme</span><span class="site-switch__options"><input class="site-switch__input" type="radio" name="theme" id="theme-system" checked><label class="site-switch__option" for="theme-system">System</label><input class="site-switch__input" type="radio" name="theme" id="theme-light"><label class="site-switch__option" for="theme-light">Light</label><input class="site-switch__input" type="radio" name="theme" id="theme-dark"><label class="site-switch__option" for="theme-dark">Dark</label></span></div>
+</header>
+<nav class="board-boards ub-text-label-m" aria-label="Boards"><a href="month.html">Month</a><a href="day.html" aria-current="page">Day</a></nav>
+<!-- chrome:end -->
+<main class="board">
+<div class="board-canvas">
+<div class="board-intro">
+<h1 class="ub-text-title-l">Day</h1>
+<p class="lede">The one screen of Almanac where a note is written: the first of March, open, drawn at a wide window, 1280 pixels, and at a phone, 392. The Month board has the two screens that lead here.</p>
+<p class="lede ub-text-body-s">Each frame is the screen's own page in a window of that width. Theme shows the frames of the light or the dark theme, and Zoom sets the zoom of the canvas. Open full window opens a screen to click through.</p>
+</div>
+<section class="board-flow" id="day-open" aria-labelledby="day-open-title">
+<div class="board-flow__head">
+<h2 class="ub-text-title-m" id="day-open-title">One day open</h2>
+<p class="board-flow__note ub-text-body-s">The first of March is open, with its note written and Save ready. The way back is the link above the heading.</p>
+</div>
+<div class="board-flow__frames">
+<figure class="board-frame">
+<figcaption class="board-frame__caption ub-text-body-s">
+<span><span class="board-frame__name ub-text-label-m">Wide</span><span class="board-frame__size ub-text-mono-s">1280 x 510</span></span>
+<a class="board-frame__open ub-text-label-m" data-pin="light" href="../screens/day-open.html#pin-light">Open full window</a>
+<a class="board-frame__open ub-text-label-m" data-pin="dark" href="../screens/day-open.html#pin-dark">Open full window</a>
+<span class="board-frame__says">The page is narrower than the list, so the field stays a line a person can read.</span>
+</figcaption>
+<div class="board-frame__stage">
+<iframe class="board-frame__screen" data-pin="light" src="../screens/day-open.html#pin-light" title="One day open, wide, light" width="1280" height="510" loading="lazy"></iframe>
+<iframe class="board-frame__screen" data-pin="dark" src="../screens/day-open.html#pin-dark" title="One day open, wide, dark" width="1280" height="510" loading="lazy"></iframe>
+</div>
+</figure>
+<figure class="board-frame">
+<figcaption class="board-frame__caption ub-text-body-s">
+<span><span class="board-frame__name ub-text-label-m">Phone</span><span class="board-frame__size ub-text-mono-s">392 x 500</span></span>
+<a class="board-frame__open ub-text-label-m" data-pin="light" href="../screens/day-open.html#pin-light">Open full window</a>
+<a class="board-frame__open ub-text-label-m" data-pin="dark" href="../screens/day-open.html#pin-dark">Open full window</a>
+<span class="board-frame__says">The field takes the width of the window.</span>
+</figcaption>
+<div class="board-frame__stage">
+<iframe class="board-frame__screen" data-pin="light" src="../screens/day-open.html#pin-light" title="One day open, phone, light" width="392" height="500" loading="lazy"></iframe>
+<iframe class="board-frame__screen" data-pin="dark" src="../screens/day-open.html#pin-dark" title="One day open, phone, dark" width="392" height="500" loading="lazy"></iframe>
+</div>
+</figure>
+</div>
+</section>
+</div>
+</main>
+<script src="../board.js"></script>
+</body>
+</html>

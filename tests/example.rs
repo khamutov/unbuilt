@@ -3,6 +3,9 @@
 //! The example in `examples/`, which is the tool's living fixture: a design folder that the check
 //! passes and whose generated files are current.
 
+mod common;
+
+use common::{Listed, board_list};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -109,6 +112,11 @@ fn a_hand_edit_of_a_generated_file_or_of_a_header_of_the_example_is_stale() {
             "<header class=\"site-header\">",
             "<header>",
         ),
+        (
+            "almanac/boards/day.html",
+            "<a href=\"month.html\">Month</a>",
+            "<a href=\"month.html\">Months</a>",
+        ),
     ] {
         let path = repository.path(file);
         let current = fs::read_to_string(&path).unwrap();
@@ -140,4 +148,53 @@ fn the_check_passes_on_the_example() {
 fn the_comments_of_the_example_check_out() {
     let ran = design(&["comments", "check", text(&examples())]);
     assert_eq!(ran.code, 0, "{}{}", ran.out, ran.err);
+}
+
+fn listed(href: &str, title: &str, current: bool) -> Listed {
+    Listed {
+        href: href.to_owned(),
+        title: title.to_owned(),
+        current,
+    }
+}
+
+#[test]
+fn each_board_of_the_example_links_the_other_and_marks_itself() {
+    for (file, current) in [("month.html", "Month"), ("day.html", "Day")] {
+        let page = fs::read_to_string(examples().join("almanac/boards").join(file)).unwrap();
+        let links = board_list(&page);
+        assert_eq!(
+            links,
+            Some(vec![
+                listed("month.html", "Month", current == "Month"),
+                listed("day.html", "Day", current == "Day"),
+            ]),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn the_check_still_finds_a_board_that_the_index_does_not_list() {
+    let repository = Repository::new();
+    let index = repository.path("almanac/index.html");
+    let before = fs::read_to_string(&index).unwrap();
+    let kept: Vec<&str> = before
+        .lines()
+        .filter(|line| !line.contains("boards/day.html"))
+        .collect();
+    assert_eq!(
+        kept.len() + 1,
+        before.lines().count(),
+        "the line was not there once"
+    );
+    fs::write(&index, kept.join("\n") + "\n").unwrap();
+    let ran = design(&["check", text(&repository.path("."))]);
+    assert_eq!(ran.code, 1, "{}{}", ran.out, ran.err);
+    assert!(
+        ran.err.lines().any(|line| line.contains("boards/day.html")
+            && line.contains("not listed in the Screens section of the index")),
+        "{}",
+        ran.err
+    );
 }

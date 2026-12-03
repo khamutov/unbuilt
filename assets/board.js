@@ -182,11 +182,70 @@
     return el;
   }
 
+  // Another board. The header of a board lists the boards of the product as plain links, which a page with no script has. Here that list is
+  // taken out of the page, and a picker for it goes at the top of the panel: a button with the title of this board, and under it a
+  // link to every board. A choice is an ordinary navigation to the board's page, so Back returns.
+  const boardNav = document.querySelector(".board-boards");
+  const boardLinks = boardNav ? [...boardNav.querySelectorAll("a[href]")] : [];
+  boardNav?.remove();
+  function makePicker(links) {
+    const wrap = make("div", "board-panel__boards");
+    const name = text(links.find((a) => a.getAttribute("aria-current") === "page"), "Boards");
+    const trigger = button("board-panel__picker ub-text-label-m", "", `Board: ${name}. Choose another board`, () => setBoardsOpen(menu.hidden));
+    trigger.append(make("span", "board-panel__kind ub-text-label-s", "Board"), make("span", "board-panel__name", name));
+    trigger.setAttribute("aria-controls", "board-panel-boards");
+    trigger.setAttribute("aria-expanded", "false");
+    const menu = make("ul", "board-panel__menu");
+    menu.id = "board-panel-boards";
+    menu.hidden = true;
+    menu.setAttribute("aria-label", "Boards");
+    for (const link of links) {
+      link.className = "board-panel__board ub-text-label-m"; // the link of the header, as it is: its address, its title and its mark
+      // This board is a link that goes nowhere, so it only closes the list, and the focus stays where it can be found.
+      if (link.getAttribute("aria-current") === "page") {
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          setBoardsOpen(false, true);
+        });
+      }
+      const item = make("li", "board-panel__item");
+      item.append(link);
+      menu.append(item);
+    }
+    wrap.append(trigger, menu);
+    // The arrows move between the boards. They do not reach the keys below, where the arrows step between flows.
+    wrap.addEventListener("keydown", (e) => {
+      if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.ctrlKey || e.metaKey || e.altKey) return;
+      const at = links.indexOf(e.target);
+      const next = e.key === "ArrowDown" ? (at + 1) % links.length : at < 0 ? links.length - 1 : (at + links.length - 1) % links.length;
+      setBoardsOpen(true);
+      links[next].focus();
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    // Tab out of the list closes it. A press elsewhere does too, and a click on a link inside is not one.
+    wrap.addEventListener("focusout", (e) => {
+      if (e.relatedTarget && !wrap.contains(e.relatedTarget)) setBoardsOpen(false);
+    });
+    addEventListener("pointerdown", (e) => {
+      if (!wrap.contains(e.target)) setBoardsOpen(false);
+    });
+    return { wrap, trigger, menu };
+  }
+  const picker = boardLinks.length > 1 ? makePicker(boardLinks) : null;
+  function setBoardsOpen(open, refocus = false) {
+    if (!picker) return;
+    picker.menu.hidden = !open;
+    picker.trigger.setAttribute("aria-expanded", String(open));
+    if (!open && refocus) picker.trigger.focus();
+  }
+
   const panel = make("aside", "board-panel");
   panel.setAttribute("aria-label", "Screens");
   const setOpen = (open) => {
     panel.dataset.open = String(open);
     toggle.setAttribute("aria-expanded", String(open));
+    if (!open) setBoardsOpen(false); // the picker closes with the panel
   };
   const toggle = button("board-panel__toggle ub-text-label-m", "Screens", "Collapse or open the list of screens", () => {
     const open = panel.dataset.open !== "true";
@@ -210,6 +269,7 @@
     return row;
   });
   panel.append(toggle, list);
+  if (picker) panel.prepend(picker.wrap);
 
   const commentButton = button("board-toolbar__button", "Comment", "", () => setMode(mode.drag !== "comment"));
   commentButton.setAttribute("aria-pressed", "false");
@@ -306,7 +366,7 @@
     "1": fitBoard,
     c: () => setMode(mode.drag !== "comment"),
     C: () => setMode(mode.drag !== "comment"),
-    Escape: () => (composer ? closeComposer() : mode.drag === "comment" ? setMode(false) : select(0)),
+    Escape: () => (picker && !picker.menu.hidden ? setBoardsOpen(false, true) : composer ? closeComposer() : mode.drag === "comment" ? setMode(false) : select(0)),
     "[": () => step(-1),
     "]": () => step(1),
     ArrowUp: () => step(-1),
@@ -883,7 +943,25 @@
   };
 
   // The theme in force decides which frame of a pair shows, and a pin shows with its frame. No view moved, so the board is asked to draw.
-  for (const radio of document.querySelectorAll('input[name="theme"]')) radio.addEventListener("change", schedule);
+  // The theme a person picked goes with them to the next board. board.js keeps no store, so the address carries it: the links of the
+  // picker name the theme, as in day.html#theme-dark, and a board that opens at such an address checks that theme and drops the name.
+  const themeRadios = [...document.querySelectorAll('input[name="theme"]')];
+  const askedTheme = themeRadios.find((radio) => `#${radio.id}` === location.hash);
+  if (askedTheme) {
+    askedTheme.checked = true;
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+  }
+  const carryTheme = () => {
+    const picked = themeRadios.find((radio) => radio.checked && radio.id !== "theme-system");
+    for (const link of boardLinks) link.hash = picked ? picked.id : "";
+  };
+  carryTheme();
+  for (const radio of themeRadios) {
+    radio.addEventListener("change", () => {
+      carryTheme();
+      schedule();
+    });
+  }
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", schedule);
   addEventListener("resize", schedule);
   addEventListener("load", schedule);
@@ -919,7 +997,8 @@
 
   // Start with the flow that the address names, fitted. With none, start at the top of the board as wide as the window
   // shows it, and no smaller than 50%, which keeps the first flow readable.
-  board.append(panel, bar);
+  board.prepend(panel); // before the canvas, so that Tab reaches the picker and the lists before the many stops inside the frames
+  board.append(bar);
   board.dataset.canvas = "";
   setOpen(box().width >= 720);
   const first = place();

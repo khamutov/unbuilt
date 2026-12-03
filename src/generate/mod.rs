@@ -12,11 +12,16 @@
 //! `board.js`, which the binary embeds, and a run with `--chrome` writes them at the root of each
 //! folder it is given, ahead of that folder's pages.
 //!
+//! The header of a board lists the boards of its product. That list belongs to the folder that
+//! `--chrome` names and not to the token source, so it is read once for each folder, from the
+//! board pages and the index, and handed to the header.
+//!
 //! A second kind of output, such as Dart constants for Flutter, is one more emitter: a module
 //! with a function from `&Build` to text, a variant of `Emitter` and a line in `Emitter::render`.
 //! The command line takes it from there.
 
 pub mod assets;
+pub mod board_links;
 pub mod chrome;
 pub mod css;
 pub mod json;
@@ -27,6 +32,7 @@ mod testing;
 pub mod tokens;
 
 use assets::Asset;
+use board_links::BoardLink;
 use chrome::PagePath;
 use json::Node;
 use source::TokenError;
@@ -208,10 +214,12 @@ pub fn plan(request: &Request) -> Result<Plan, Failure> {
             path: root.join(asset.file()),
             bytes: asset.render().into_bytes(),
         }));
-        for path in html_files(root).map_err(|error| Failure::Read {
+        let paths = html_files(root).map_err(|error| Failure::Read {
             path: root.clone(),
             error,
-        })? {
+        })?;
+        let boards = boards_of(root, &paths)?;
+        for path in paths {
             if written.contains(&resolve(&path)) {
                 continue;
             }
@@ -222,7 +230,7 @@ pub fn plan(request: &Request) -> Result<Plan, Failure> {
                 continue;
             }
             let page_text = read_text(&path)?.replace("\r\n", "\n").replace('\r', "\n");
-            let stamped = chrome::stamp(&page_text, &chrome::render(&build, &page))
+            let stamped = chrome::stamp(&page_text, &chrome::render(&build, &page, &boards))
                 .ok_or_else(|| Failure::NoMarkers(path.clone()))?;
             files.push(Planned {
                 path,
@@ -330,6 +338,25 @@ fn page_path(root: &Path, page: &Path) -> Option<PagePath> {
         .map(|c| c.as_os_str().to_str())
         .collect();
     PagePath::parse(&parts?.join("/"))
+}
+
+/// The boards among the pages of the folder, in the order their headers list them. A board is a
+/// page directly in `boards/`, called what its first `h1` says, and the order is the one in which
+/// the folder's `index.html` first links to each.
+fn boards_of(root: &Path, pages: &[PathBuf]) -> Result<Vec<BoardLink>, Failure> {
+    let mut boards = Vec::new();
+    for path in pages {
+        let Some(file) =
+            page_path(root, path).and_then(|page| page.board_file().map(str::to_owned))
+        else {
+            continue;
+        };
+        let title = board_links::title(&read_text(path)?, &file);
+        boards.push(BoardLink { file, title });
+    }
+    let index = root.join("index.html");
+    let index = index.is_file().then(|| read_text(&index)).transpose()?;
+    Ok(board_links::order(boards, index.as_deref()))
 }
 
 /// Every `.html` file under the folder, at any depth, in path order.
