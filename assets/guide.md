@@ -56,7 +56,7 @@ It reads `unbuilt.toml` and writes every generated file of every product, and ea
 1. Edit `<product>/<product>.tokens.json`. It has two groups, `raw` and `semantic`.
 2. A raw token holds a value. A color is `{"colorSpace": "srgb", "components": [r, g, b], "hex": "#rrggbb"}`, where each component is from 0 to 1 and `hex` is the same color in six lowercase digits. A length is `{"value": 8, "unit": "px"}`.
 3. A semantic token holds only an alias of another token, such as `"{raw.color.paper.100}"`. Give it a dark value with `"$extensions": {"mode": {"dark": "{raw.color.navy.950}"}}`.
-4. The semantic token `semantic.bg.page` becomes the custom property `--bg-page`. The text style `semantic.text-style.title-l` becomes the class `text-title-l`. Raw tokens get no CSS name, so pages never name them.
+4. The semantic token `semantic.bg.page` becomes the custom property `--bg-page`. The text style `semantic.text-style.title-l` becomes the class `text-title-l`. Two semantic tokens may not share a CSS name, so two text styles need two different last names. Raw tokens get no CSS name, so pages never name them.
 5. Run the loop. If generate prints `error:`, the message names the token that is wrong.
 
 ## Add a component

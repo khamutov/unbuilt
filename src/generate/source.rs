@@ -9,9 +9,10 @@
 //!
 //! The reader works in steps, each on what the one before made. It collects the tokens from the
 //! tree, settles the type of each, parses each value with its type, resolves every alias in each
-//! theme (which finds a circle and an alias of the wrong type), and checks the rules of the
-//! layers.
+//! theme (which finds a circle and an alias of the wrong type), checks the rules of the layers, and
+//! checks that no two semantic tokens write one name into the CSS.
 
+use super::css::{custom_property, text_class};
 use super::json::{Node, Object};
 use super::tokens::{
     Color, Declared, Dimension, FontFamily, FontWeight, Kind, Layer, Mode, Part, Resolved,
@@ -117,6 +118,7 @@ pub fn parse(doc: &Node) -> Result<Tokens, TokenError> {
         resolved.push((light, dark));
     }
     check_layers(&pending)?;
+    check_names(&pending)?;
 
     let tokens = pending
         .into_iter()
@@ -812,6 +814,36 @@ fn check_layers(pending: &[Pending]) -> Result<(), TokenError> {
     Ok(())
 }
 
+/// Each semantic token writes one name into the CSS: a text style its class, and any other token
+/// its custom property. Two tokens that write one name would give the CSS two rules for it, and
+/// the second would hide the first.
+fn check_names(pending: &[Pending]) -> Result<(), TokenError> {
+    let mut owners: HashMap<String, &TokenPath> = HashMap::new();
+    for token in pending.iter().filter(|t| t.path.layer() == Layer::Semantic) {
+        let (what, name, rule) = if token.kind == Kind::Typography {
+            (
+                "class",
+                text_class(&token.path),
+                "a text style's class is text- and the last name of its path",
+            )
+        } else {
+            (
+                "custom property",
+                custom_property(&token.path),
+                "a token's custom property is its path below semantic joined with dashes",
+            )
+        };
+        if let Some(owner) = owners.get(&name) {
+            return fail(format!(
+                "{}: the {what} {name} is already the {what} of {owner}, and {rule}",
+                token.path
+            ));
+        }
+        owners.insert(name, &token.path);
+    }
+    Ok(())
+}
+
 /// Whether the value is more than aliases: a value of its own, or a composite with a part of its
 /// own. A shadow always counts, because its layers are values.
 fn has_literal(value: &Declared) -> bool {
@@ -1486,6 +1518,50 @@ mod tests {
                 "raw.style.x: a text style is a semantic token",
             ),
         ]);
+    }
+
+    #[test]
+    fn two_semantic_tokens_that_write_one_name_into_the_css_are_refused_by_both_names() {
+        let card = edit(
+            SMALL,
+            "\"text-style\": {\n      \"$type\": \"typography\",",
+            "\"text-style\": {\n      \"$type\": \"typography\",\n      \"card\": {\"title-l\": {\"$value\": {\"fontFamily\": \"{semantic.font.sans}\", \"fontSize\": \"{raw.font.size.24}\", \"fontWeight\": \"{raw.font.weight.semibold}\", \"lineHeight\": \"{raw.font.line-height.32}\"}}},",
+        );
+        assert_eq!(
+            refusal(&card),
+            "semantic.text-style.title-l: the class .text-title-l is already the class of \
+             semantic.text-style.card.title-l, and a text style's class is text- and the last name \
+             of its path"
+        );
+        let property = edit(
+            SMALL,
+            "\"shadow\": {\n      \"$type\": \"shadow\",\n      \"menu\": {\"$value\": \"{raw.shadow.menu}\"}",
+            "\"bg-page\": {\"$type\": \"color\", \"$value\": \"{raw.color.slate.900}\"},\n    \"shadow\": {\n      \"$type\": \"shadow\",\n      \"menu\": {\"$value\": \"{raw.shadow.menu}\"}",
+        );
+        assert_eq!(
+            refusal(&property),
+            "semantic.bg-page: the custom property --bg-page is already the custom property of \
+             semantic.bg.page, and a token's custom property is its path below semantic joined \
+             with dashes"
+        );
+    }
+
+    #[test]
+    fn a_class_and_a_custom_property_of_the_same_words_are_two_names() {
+        let text = edit(
+            SMALL,
+            "\"text-style\": {\n      \"$type\": \"typography\",",
+            "\"text\": {\"$type\": \"color\", \"title-l\": {\"$value\": \"{raw.color.paper.50}\"}},\n    \"text-style\": {\n      \"$type\": \"typography\",",
+        );
+        let tokens = tokens(&text);
+        assert_eq!(
+            custom_property(&token(&tokens, "semantic.text.title-l").path),
+            "--text-title-l"
+        );
+        assert_eq!(
+            text_class(&token(&tokens, "semantic.text-style.title-l").path),
+            ".text-title-l"
+        );
     }
 
     #[test]

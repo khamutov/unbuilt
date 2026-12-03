@@ -30,7 +30,7 @@ An alias is a string that holds the whole path of a token in braces, such as `"{
 | A text style, such as `semantic.text-style.title-l` | The class `.text-title-l`, which is `text-` and the last name of the path. |
 | A raw token | None. Only the raw page shows it. |
 
-Two text styles whose paths end in the same name give two rules for one class.
+Each semantic token needs a CSS name of its own. The reader refuses two text styles whose paths end in the same name, such as `semantic.text-style.title-l` and `semantic.text-style.card.title-l`, because both would write `.text-title-l`. It also refuses two tokens whose paths join to one custom property, such as `semantic.bg.page` and `semantic.bg-page`, because both would write `--bg-page`.
 
 ## The types the reader accepts
 
@@ -76,6 +76,7 @@ The reader refuses each of these. `generate` then prints the message, exits with
 - An alias of a token that does not exist, of a token of another type, or that leads back to itself.
 - A raw token with a dark value, a raw token that aliases a semantic token, and a text style in the raw layer.
 - A semantic token with a value of its own, and a text style with a dark value.
+- Two semantic tokens that write one class or one custom property. The message names both.
 
 A message names the token first:
 

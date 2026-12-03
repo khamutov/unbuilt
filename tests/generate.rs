@@ -264,6 +264,26 @@ fn a_bad_source_is_exit_2_with_the_token_named_and_writes_nothing() {
 }
 
 #[test]
+fn two_text_styles_that_write_one_class_are_exit_2_with_both_named_and_write_nothing() {
+    let tree = tree(&SMALL.replacen(
+        "\"text-style\": {\n      \"$type\": \"typography\",",
+        "\"text-style\": {\n      \"$type\": \"typography\",\n      \"card\": {\"title-l\": {\"$value\": {\"fontFamily\": \"{semantic.font.sans}\", \"fontSize\": \"{raw.font.size.24}\", \"fontWeight\": \"{raw.font.weight.semibold}\", \"lineHeight\": \"{raw.font.line-height.32}\"}}},",
+        1,
+    ));
+    let ran = tree.css(&[]);
+    assert_eq!(ran.code, 2, "{}", ran.out);
+    assert!(
+        ran.err.starts_with(
+            "error: semantic.text-style.title-l: the class .text-title-l is already the class of \
+             semantic.text-style.card.title-l"
+        ),
+        "{}",
+        ran.err
+    );
+    assert!(!tree.exists("out") && !tree.exists("other.css"));
+}
+
+#[test]
 fn a_source_that_is_not_json_is_exit_2_and_names_the_file() {
     let tree = tree("{ not json");
     let ran = tree.css(&[]);
