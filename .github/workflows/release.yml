@@ -38,5 +38,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" --title "${{ github.ref_name }}" --notes ""
+          # The three builds run at once, and each may be the first to finish. Creating may
+          # therefore lose to another job, and that is fine when the release is then there.
+          gh release create "${{ github.ref_name }}" --title "${{ github.ref_name }}" --notes "" 2>/dev/null \
+            || gh release view "${{ github.ref_name }}" >/dev/null
           gh release upload "${{ github.ref_name }}" unbuilt-*.tar.gz --clobber
