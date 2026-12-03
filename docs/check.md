@@ -17,14 +17,14 @@ FILE:LINE: [RULE] MESSAGE
 With no problem, the check prints one line to standard output:
 
 ```
-ok: 11 pages and 10 stylesheets in .
+ok: 12 pages and 10 stylesheets in .
 ```
 
 | Exit code | When |
 |---|---|
 | 0 | No problem. |
 | 1 | At least one problem. |
-| 2 | `DIR` is not a folder, `unbuilt.toml` is missing or refused, the products and the tables of `unbuilt.toml` differ, or a file cannot be read as UTF-8 text. The check prints `error:` and the reason. |
+| 2 | `DIR` is not a folder, `unbuilt.toml` is missing or refused or names [another release](design-folder.md#the-release), the products and the tables of `unbuilt.toml` differ, or a file cannot be read as UTF-8 text. The check prints `error:` and the reason. |
 
 ## The rules
 

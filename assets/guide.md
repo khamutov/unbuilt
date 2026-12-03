@@ -7,11 +7,14 @@ This guide is for a coding agent that changes a design folder kept with unbuilt.
 A design folder holds `unbuilt.toml` and one folder for each product. Run every command from the design folder. `unbuilt.toml` names each product and its class prefix, such as `al-` for the product `almanac`:
 
 ```toml
+unbuilt = "1.2.3"
 forbid = ["../app"]
 
 [product.almanac]
 prefix = "al-"
 ```
+
+The first key is optional. It names the release that draws the folder. `unbuilt generate` and `unbuilt check` then exit 2 as any other release, and the message gives the command that installs the right one. Run that command. Do not change the key to fit the binary you have.
 
 A product has four layers:
 
@@ -42,16 +45,11 @@ To learn what exists, read `<product>/tokens.css` for the custom properties and 
 
 ### The generate command
 
-Use the project's own script for it if the repository has one. Otherwise run this from the design folder, once for each product:
-
 ```sh
-unbuilt generate <product>/<product>.tokens.json \
-  --write css=<product>/tokens.css --write themes=<product>/themes.css \
-  --write raw-page=<product>/raw.html --write semantic-page=<product>/semantic.html \
-  --chrome <product>
+unbuilt generate .
 ```
 
-It prints `wrote` before each file it changed and `current` before each that was already right. With `--check` added it writes nothing, prints `STALE` before each file that differs and exits 1. A project may run it that way before a merge. It exits 2 with `error:` when the token source is refused or a page lacks its chrome markers, and then writes nothing.
+It reads `unbuilt.toml` and writes every generated file of every product, and each copy the file names under `[product.<name>.copies]`, such as the app's own `tokens.css`. It prints `wrote` before each file it changed and `current` before each that was already right. With `--check` added it writes nothing, prints `STALE` before each file that differs and exits 1. A project may run it that way before a merge. It exits 2 with `error:` when the token source is refused or a page lacks its chrome markers, and then writes nothing.
 
 ## Change a token
 

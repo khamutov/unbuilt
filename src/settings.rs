@@ -1,10 +1,14 @@
-//! The settings of a design folder, which `unbuilt.toml` holds at its root: what the rules cannot
-//! learn from the pages, which is how the classes of a product start and which names no file may
-//! mention.
+//! The settings of a design folder, which `unbuilt.toml` holds at its root: the release of unbuilt
+//! that draws it, what the rules cannot learn from the pages, which is how the classes of a product
+//! start and which names no file may mention, and where an app keeps copies of what `generate`
+//! writes.
 //!
 //! The file is parsed once, here, so a rule reads a `Settings` that holds no empty prefix and no
-//! empty name, and a key that this module does not read is refused and not dropped.
+//! empty name, and a key that this module does not read is refused and not dropped. A file that
+//! names another release than the running one is refused before anything else in it is read.
 
+use crate::generate::Emitter;
+use crate::release::Release;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -15,9 +19,15 @@ use std::path::{Path, PathBuf};
 /// The settings file, at the root of the design folder.
 pub const FILE: &str = "unbuilt.toml";
 
+/// Where to get the release that a file asks for.
+const REPOSITORY: &str = "https://github.com/khamutov/unbuilt";
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    /// The release of unbuilt that draws the folder. When it is set, a command that reads this
+    /// file runs only as that release.
+    pub unbuilt: Option<Release>,
     /// Names that no page or stylesheet may mention, such as where the app lives.
     #[serde(default)]
     pub forbid: Vec<String>,
@@ -31,10 +41,59 @@ pub struct Settings {
 pub struct ProductSettings {
     /// What the name of every class that a stylesheet of the product defines starts with.
     pub prefix: String,
+    /// The files that `generate` writes in addition to the product's own, by the emitter that
+    /// makes each. An app keeps its copy of `tokens.css` here, for one.
+    #[serde(default)]
+    pub copies: BTreeMap<Emitter, Vec<CopyPath>>,
+}
+
+/// The path of a copy: not empty, and relative to the design folder.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct CopyPath(PathBuf);
+
+impl CopyPath {
+    pub fn as_path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for CopyPath {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<CopyPath, String> {
+        let path = PathBuf::from(&text);
+        if text.is_empty() || path.is_absolute() || path.has_root() {
+            return Err(format!(
+                "a copy is a path from the design folder, and {text:?} is not one"
+            ));
+        }
+        Ok(CopyPath(path))
+    }
+}
+
+/// What the file says about the release and nothing else. The rest is read by `Settings`, which
+/// refuses a key it does not know, and a file drawn by a later release may hold one.
+#[derive(Deserialize)]
+struct Pin {
+    unbuilt: Option<Release>,
 }
 
 impl Settings {
-    /// Reads the text of a settings file.
+    /// Reads the text of a settings file for the release `running`. A file that names another
+    /// release is refused for that, whatever else it holds.
+    pub fn parse_for(text: &str, running: &str) -> Result<Settings, Fault> {
+        let pin: Pin = toml::from_str(text).map_err(|error| Fault::Malformed(error.to_string()))?;
+        match pin.unbuilt {
+            Some(wanted) if wanted.to_string() != running => Err(Fault::Release {
+                wanted,
+                running: running.to_owned(),
+            }),
+            _ => Settings::parse(text),
+        }
+    }
+
+    /// Reads the text of a settings file, whatever release it names.
     pub fn parse(text: &str) -> Result<Settings, Fault> {
         let settings: Settings =
             toml::from_str(text).map_err(|error| Fault::Malformed(error.to_string()))?;
@@ -80,6 +139,15 @@ pub enum Fault {
     NoEntry(String),
     /// An entry that no folder that is a product answers.
     NoFolder(String),
+    /// The file names a release, and this program is another.
+    Release {
+        wanted: Release,
+        running: String,
+    },
+    /// `generate` has no product to write for.
+    NoProducts,
+    /// A product whose name is not a folder name that this design uses.
+    ProductName(String),
 }
 
 /// Why the settings of a folder are refused, in plain words that name the file.
@@ -121,17 +189,31 @@ impl fmt::Display for SettingsError {
                 f,
                 "{file} has [product.{product}], and no folder {product} with an index.html is a product"
             ),
+            Fault::Release { wanted, running } => write!(
+                f,
+                "{file} draws this folder with unbuilt {wanted}, and this is unbuilt {running}. \
+                 Install the release the file names: cargo install --git {REPOSITORY} --tag v{wanted} --locked"
+            ),
+            Fault::NoProducts => write!(
+                f,
+                "{file} has no [product.NAME], so `unbuilt generate` has nothing to write"
+            ),
+            Fault::ProductName(product) => write!(
+                f,
+                "{file} has [product.{product}], and {product} is not a folder name that this design uses, which is lower-case letters, digits and dashes"
+            ),
         }
     }
 }
 
 impl std::error::Error for SettingsError {}
 
-/// Reads the settings of the design folder `dir`.
+/// Reads the settings of the design folder `dir`, for the release that is running.
 pub fn read(dir: &Path) -> Result<Settings, SettingsError> {
     let text = fs::read_to_string(dir.join(FILE))
         .map_err(|error| SettingsError::of(dir, Fault::Unreadable(error)))?;
-    Settings::parse(&text).map_err(|fault| SettingsError::of(dir, fault))
+    Settings::parse_for(&text, env!("CARGO_PKG_VERSION"))
+        .map_err(|fault| SettingsError::of(dir, fault))
 }
 
 #[cfg(test)]
@@ -227,6 +309,185 @@ mod tests {
         assert!(matches!(&no_entry, Fault::NoEntry(product) if product == "q"));
         let no_folder = settings.agree_with(&[]).unwrap_err();
         assert!(matches!(&no_folder, Fault::NoFolder(product) if product == "p"));
+    }
+
+    fn copies_of(text: &str) -> BTreeMap<Emitter, Vec<String>> {
+        Settings::parse(text).unwrap().products["p"]
+            .copies
+            .iter()
+            .map(|(emitter, paths)| {
+                let paths = paths
+                    .iter()
+                    .map(|path| path.as_path().display().to_string())
+                    .collect();
+                (*emitter, paths)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_product_has_no_copies_unless_the_file_names_them() {
+        assert!(copies_of(FULL).is_empty());
+    }
+
+    #[test]
+    fn a_copy_is_named_by_its_emitter_and_there_may_be_several() {
+        let copies = copies_of(
+            "[product.p]\nprefix = \"p-\"\n[product.p.copies]\n\
+             css = [\"../app/src/tokens.css\", \"mirror/tokens.css\"]\n\
+             themes = [\"../app/themes.css\"]\n\
+             raw-page = [\"docs/raw.html\"]\n\
+             semantic-page = []\n",
+        );
+        assert_eq!(
+            copies,
+            BTreeMap::from([
+                (
+                    Emitter::Css,
+                    vec![
+                        "../app/src/tokens.css".to_owned(),
+                        "mirror/tokens.css".to_owned()
+                    ]
+                ),
+                (Emitter::Themes, vec!["../app/themes.css".to_owned()]),
+                (Emitter::RawPage, vec!["docs/raw.html".to_owned()]),
+                (Emitter::SemanticPage, vec![]),
+            ])
+        );
+    }
+
+    #[test]
+    fn every_emitter_of_the_command_line_names_a_copy_the_same_way() {
+        use clap::ValueEnum;
+        for emitter in Emitter::value_variants() {
+            let name = emitter.to_possible_value().unwrap().get_name().to_owned();
+            let text =
+                format!("[product.p]\nprefix = \"p-\"\n[product.p.copies]\n{name} = [\"x\"]\n");
+            assert_eq!(
+                copies_of(&text),
+                BTreeMap::from([(*emitter, vec!["x".to_owned()])]),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_of_an_emitter_that_does_not_exist_is_refused_and_lists_the_ones_that_do() {
+        let message = refused("[product.p]\nprefix = \"p-\"\n[product.p.copies]\nsass = [\"x\"]\n");
+        assert!(
+            message.starts_with("d/unbuilt.toml is not valid: "),
+            "{message}"
+        );
+        assert!(message.contains("unknown variant `sass`"), "{message}");
+        assert!(message.contains("`raw-page`"), "{message}");
+    }
+
+    #[test]
+    fn a_copy_that_is_not_a_list_of_paths_from_the_folder_is_refused() {
+        for (value, says) in [
+            ("\"x.css\"", "invalid type"),
+            ("[3]", "invalid type"),
+            ("[\"\"]", "is not one"),
+            ("[\"/etc/tokens.css\"]", "is not one"),
+        ] {
+            let message = refused(&format!(
+                "[product.p]\nprefix = \"p-\"\n[product.p.copies]\ncss = {value}\n"
+            ));
+            assert!(
+                message.starts_with("d/unbuilt.toml is not valid: "),
+                "{value}: {message}"
+            );
+            assert!(message.contains(says), "{value}: {message}");
+        }
+    }
+
+    #[test]
+    fn a_file_may_name_no_release_or_one() {
+        assert_eq!(Settings::parse("").unwrap().unbuilt, None);
+        let settings = Settings::parse("unbuilt = \"0.3.0\"\n").unwrap();
+        assert_eq!(settings.unbuilt, Some("0.3.0".parse().unwrap()));
+    }
+
+    #[test]
+    fn a_release_that_is_not_three_numbers_is_refused() {
+        for value in [
+            "\"0.3\"",
+            "\"v0.3.0\"",
+            "\"^0.3.0\"",
+            "\"0.3.0-rc.1\"",
+            "\"\"",
+            "3",
+            "0.3",
+        ] {
+            let message = refused(&format!("unbuilt = {value}\n"));
+            assert!(
+                message.starts_with("d/unbuilt.toml is not valid: "),
+                "{value}: {message}"
+            );
+        }
+        assert!(refused("unbuilt = \"0.3\"\n").contains("is not a release"));
+    }
+
+    fn parsed_for(text: &str, running: &str) -> Result<Settings, String> {
+        Settings::parse_for(text, running)
+            .map_err(|fault| SettingsError::of(Path::new("d"), fault).to_string())
+    }
+
+    #[test]
+    fn a_file_that_names_the_running_release_is_read() {
+        assert!(parsed_for("unbuilt = \"0.3.0\"\n", "0.3.0").is_ok());
+        assert!(parsed_for(FULL, "0.3.0").is_ok());
+        assert!(parsed_for("unbuilt = \"0.3.0\"\n", "0.3.0-rc.1").is_err());
+    }
+
+    #[test]
+    fn a_file_that_names_another_release_is_refused_with_both_and_the_way_to_install() {
+        for running in ["0.2.0", "0.3.1", "1.3.0", "0.3.0-rc.1"] {
+            let message = parsed_for("unbuilt = \"0.3.0\"\n", running).unwrap_err();
+            assert_eq!(
+                message,
+                format!(
+                    "d/unbuilt.toml draws this folder with unbuilt 0.3.0, and this is unbuilt {running}. \
+                     Install the release the file names: cargo install --git https://github.com/khamutov/unbuilt --tag v0.3.0 --locked"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn the_release_is_judged_before_a_key_that_a_later_release_may_have_added() {
+        let text = "unbuilt = \"0.4.0\"\nbogus = 1\n[product.p]\nprefix = \"p-\"\ncolour = 2\n";
+        let message = parsed_for(text, "0.3.0").unwrap_err();
+        assert!(
+            message.contains("draws this folder with unbuilt 0.4.0"),
+            "{message}"
+        );
+        let message = parsed_for(text, "0.4.0").unwrap_err();
+        assert!(message.contains("unknown field"), "{message}");
+    }
+
+    #[test]
+    fn a_file_that_is_not_toml_is_refused_the_same_way_whatever_the_release() {
+        let message = parsed_for("unbuilt = [\n", "0.3.0").unwrap_err();
+        assert!(
+            message.starts_with("d/unbuilt.toml is not valid: "),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_folder_that_names_the_release_of_this_program_is_read_and_another_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let name =
+            |release: &str| fs::write(dir.path().join(FILE), format!("unbuilt = \"{release}\"\n"));
+        name(env!("CARGO_PKG_VERSION")).unwrap();
+        assert!(read(dir.path()).is_ok());
+        name("999.0.0").unwrap();
+        let error = read(dir.path()).unwrap_err();
+        assert!(
+            matches!(&error.fault, Fault::Release { wanted, running } if wanted.to_string() == "999.0.0" && running == env!("CARGO_PKG_VERSION")),
+            "{error}"
+        );
     }
 
     #[test]

@@ -148,6 +148,28 @@ fn a_second_run_changes_nothing_and_does_not_touch_the_file() {
 }
 
 #[test]
+fn two_outputs_that_name_one_file_with_different_text_are_refused_and_nothing_is_written() {
+    let tree = tree(SMALL);
+    let ran = tree.generate(&["css=one.css", "themes=same.css", "css=same.css"], &[]);
+    assert_eq!(ran.code, 2, "{}", ran.out);
+    assert!(
+        ran.err.contains(&tree.arg("same.css")) && ran.err.contains("could never be current"),
+        "{}",
+        ran.err
+    );
+    assert!(!tree.exists("one.css") && !tree.exists("same.css"));
+}
+
+#[test]
+fn one_emitter_written_twice_to_one_file_is_one_file_and_current_on_a_second_run() {
+    let tree = tree(SMALL);
+    let ran = tree.generate(&["css=same.css", "css=same.css"], &[]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let again = tree.generate(&["css=same.css", "css=same.css"], &["--check"]);
+    assert_eq!(again.code, 0, "{}{}", again.out, again.err);
+}
+
+#[test]
 fn check_passes_on_current_files() {
     let tree = tree(SMALL);
     tree.css(&[]);

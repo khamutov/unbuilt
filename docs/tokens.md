@@ -83,9 +83,48 @@ A message names the token first:
 error: semantic.bg.page: a semantic token aliases a raw token and holds no value of its own
 ```
 
+## The command line
+
+Give `unbuilt generate` the design folder, and it writes everything for every product that `unbuilt.toml` names:
+
+```sh
+unbuilt generate .
+```
+
+For each product it reads the token source and writes the CSS, the two token pages, the header of every page, and the copies the file names. [What `generate DIR` reads and writes](design-folder.md#what-generate-dir-reads-and-writes) lists the files. `--check` writes nothing and says which files are stale:
+
+```sh
+unbuilt generate . --check
+```
+
+| Exit code | When |
+|---|---|
+| 0 | Every file is written or current. |
+| 1 | `--check` found a file that differs. It prints `STALE` before each one. |
+| 2 | The arguments fit neither form, `unbuilt.toml` is missing or refused or names another release, a source or a page is refused, or a file cannot be read or written. Nothing is written. |
+
+### The file form
+
+The low-level form takes one token source and the files to write. It does not read `unbuilt.toml`, so the [release](design-folder.md#the-release) in it does not apply. Use it for a layout that the folder form does not fit. The source is a file, and the command needs at least one `--write` or `--chrome`:
+
+```
+unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--check]
+```
+
+`--write EMITTER=PATH` names an emitter and the file it writes. It may repeat, so one emitter may write two files. `--chrome DIR` names a product folder. The run writes the header between the chrome markers of its pages, and `site.css`, `board.css` and `board.js` at its root. From `examples/`, this writes what `unbuilt generate .` writes for Almanac:
+
+```sh
+unbuilt generate almanac/almanac.tokens.json \
+	--write css=almanac/tokens.css --write themes=almanac/themes.css \
+	--write raw-page=almanac/raw.html --write semantic-page=almanac/semantic.html \
+	--chrome almanac
+```
+
+Give a folder together with `--write` or `--chrome`, or a file with neither, and `generate` exits with 2 and says which form takes which arguments. A token source that is not there is read as a file, so the message is `could not read` and its path.
+
 ## What each emitter writes
 
-`--write EMITTER=PATH` names an emitter and the file it writes. It may repeat, so one emitter may write two files. Each file starts with the line that says it is generated. [What a product provides](design-folder.md#what-a-product-provides) says where to write them.
+The folder form writes each emitter's file beside the token source, and the file form writes it where `--write` says. Each file starts with the line that says it is generated. [What a product provides](design-folder.md#what-a-product-provides) says why the names of the four are fixed.
 
 | Emitter | What it writes |
 |---|---|

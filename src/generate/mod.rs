@@ -6,7 +6,8 @@
 //! header, compares each result with the file, and writes the ones that differ.
 //!
 //! The files are the same whatever the working directory, because a generated file names its
-//! source by the path from the root of the repository.
+//! source by the path from the root of the repository. With no repository it names the source as
+//! `Request::named_as` says.
 //!
 //! Three more outputs depend on no token source. `assets` holds `site.css`, `board.css` and
 //! `board.js`, which the binary embeds, and a run with `--chrome` writes them at the root of each
@@ -17,8 +18,8 @@
 //! board pages and the index, and handed to the header.
 //!
 //! A second kind of output, such as Dart constants for Flutter, is one more emitter: a module
-//! with a function from `&Build` to text, a variant of `Emitter` and a line in `Emitter::render`.
-//! The command line takes it from there.
+//! with a function from `&Build` to text, a variant of `Emitter`, and a line in `Emitter::render`
+//! and in `Emitter::file`. The command line takes it from there.
 
 pub mod assets;
 pub mod board_links;
@@ -36,7 +37,7 @@ use board_links::BoardLink;
 use chrome::PagePath;
 use json::Node;
 use source::TokenError;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
@@ -71,7 +72,12 @@ pub struct Build {
 }
 
 /// One kind of output file. Each is a pure function of the build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+///
+/// The name of an emitter, in the command line and in `unbuilt.toml`, is its variant in kebab case.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, serde::Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
 pub enum Emitter {
     /// CSS custom properties for each semantic token, light in `:root` and dark in the dark media
     /// query, and a class for each text style. Apps load it.
@@ -92,6 +98,17 @@ impl Emitter {
             Emitter::Themes => Ok(css::render_themes(build)),
             Emitter::RawPage => pages::raw_page(build),
             Emitter::SemanticPage => pages::semantic_page(build),
+        }
+    }
+
+    /// The file that a product's folder holds for this emitter. The header of every page links the
+    /// two pages and the token pages link the two sheets, so these names are not a setting.
+    pub fn file(self) -> &'static str {
+        match self {
+            Emitter::Css => "tokens.css",
+            Emitter::Themes => "themes.css",
+            Emitter::RawPage => "raw.html",
+            Emitter::SemanticPage => "semantic.html",
         }
     }
 }
@@ -116,6 +133,10 @@ pub fn esc(text: &str) -> String {
 #[derive(Debug, Clone)]
 pub struct Request {
     pub source: PathBuf,
+    /// The source as a person names it from the folder that its files belong to. A generated file
+    /// says it when no repository holds the source, so that the file is the same whatever the
+    /// working directory is. `None` says `source` as it was given.
+    pub named_as: Option<PathBuf>,
     /// Each file to write, with the emitter that makes it.
     pub outputs: Vec<(Emitter, PathBuf)>,
     /// Product folders whose pages get the header between their chrome markers, and which get the
@@ -130,6 +151,7 @@ pub enum Failure {
     NotJson { path: PathBuf, message: String },
     Tokens(TokenError),
     NoMarkers(PathBuf),
+    Clash(PathBuf),
     Write { path: PathBuf, error: io::Error },
 }
 
@@ -145,6 +167,11 @@ impl fmt::Display for Failure {
             Failure::NoMarkers(path) => write!(
                 f,
                 "{} needs exactly one chrome:begin ... chrome:end pair of comments to get the page header",
+                path.display()
+            ),
+            Failure::Clash(path) => write!(
+                f,
+                "two outputs write {} and their text differs, so the file could never be current",
                 path.display()
             ),
             Failure::Write { path, error } => {
@@ -195,7 +222,7 @@ pub fn plan(request: &Request) -> Result<Plan, Failure> {
         tokens,
         provenance: Provenance {
             generator: GENERATOR,
-            source: source_label(&request.source),
+            source: source_label(&request.source, request.named_as.as_deref()),
         },
         product: product_name(&request.source),
     };
@@ -236,6 +263,24 @@ pub fn plan(request: &Request) -> Result<Plan, Failure> {
                 path,
                 bytes: stamped.into_bytes(),
             });
+        }
+    }
+    Ok(Plan { files })
+}
+
+/// Makes the plan of each request and joins them, in order. It writes nothing, so a request that
+/// fails stops the run before any file of any request is written.
+pub fn plan_all(requests: &[Request]) -> Result<Plan, Failure> {
+    let mut files = Vec::new();
+    for request in requests {
+        files.extend(plan(request)?.files);
+    }
+    let mut first: HashMap<PathBuf, &[u8]> = HashMap::new();
+    for file in &files {
+        if let Some(bytes) = first.insert(resolve(&file.path), &file.bytes)
+            && bytes != file.bytes.as_slice()
+        {
+            return Err(Failure::Clash(file.path.clone()));
         }
     }
     Ok(Plan { files })
@@ -287,14 +332,15 @@ fn read_text(path: &Path) -> Result<String, Failure> {
 }
 
 /// The source's path from the root of the repository, which is the nearest folder above it that
-/// holds a `.git`, written with `/`. A source in no repository is named as it was given.
-fn source_label(source: &Path) -> String {
+/// holds a `.git`, written with `/`. A source in no repository is named as `named_as` says, or as
+/// it was given.
+fn source_label(source: &Path, named_as: Option<&Path>) -> String {
     let real = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let root = real
         .ancestors()
         .skip(1)
         .find(|dir| dir.join(".git").exists());
-    label_for(source, &real, root)
+    label_for(named_as.unwrap_or(source), &real, root)
 }
 
 fn label_for(given: &Path, real: &Path, root: Option<&Path>) -> String {

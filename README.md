@@ -4,7 +4,7 @@ unbuilt keeps the UX design of a product in git, as static HTML and CSS. A brows
 
 A design folder has four layers:
 
-- **Tokens.** One JSON file in the Design Tokens format names every color, length and text style. `unbuilt generate` writes the CSS that the pages and the app load.
+- **Tokens.** One JSON file in the Design Tokens format names every color, length and text style. `unbuilt generate .` writes the CSS that the pages and the app load.
 - **Components.** One page for each component, drawing every state of it from the tokens.
 - **Screens.** One page for each state of a window of the app, built from the components' markup.
 - **Boards.** One page for each flow, laying its screens out side by side at real widths in both themes. A reviewer pins comments on a board.
@@ -28,6 +28,8 @@ cargo install --git https://github.com/khamutov/unbuilt --tag v0.2.0 --locked --
 
 `--version` prints `unbuilt 0.2.0`.
 
+Name the release in `unbuilt.toml` too, as `unbuilt = "0.2.0"`. `unbuilt check` and `unbuilt generate` then refuse to run as another release, and the message says which one to install. See [the release](docs/design-folder.md#the-release).
+
 ## Try the example
 
 The repository holds an example design folder for Almanac, a made-up app that keeps one note for each day of a month.
@@ -36,16 +38,18 @@ The repository holds an example design folder for Almanac, a made-up app that ke
 git clone https://github.com/khamutov/unbuilt
 cd unbuilt/examples
 unbuilt check .
+unbuilt generate . --check
 unbuilt serve .
 ```
 
-`unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open a board from the Screens section of that page to pan, zoom and pin comments. The picker at the top of the panel at the left of a board goes to the other board.
+`unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt generate . --check` prints `current` before each generated file and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open a board from the Screens section of that page to pan, zoom and pin comments. The picker at the top of the panel at the left of a board goes to the other board.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR] [--check]` | Writes the CSS and the token pages from the token source, the header of every page, and the three files of the tool. With `--check` it writes nothing and exits with 1 when a file is stale. |
+| `unbuilt generate DIR [--check]` | Reads `DIR/unbuilt.toml` and writes everything for every product it names: the CSS and the token pages from the token source, the header of every page, the three files of the tool, and the copies. With `--check` it writes nothing and exits with 1 when a file is stale. |
+| `unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--check]` | The low-level form, for one token source and the files you name. See [the command line](docs/tokens.md#the-command-line). |
 | `unbuilt check DIR` | Prints each page or stylesheet that breaks a rule, and exits with 1 when there is one. |
 | `unbuilt serve DIR [PORT]` | Serves the design folder on 127.0.0.1, port 8765 by default, and saves the comments of the boards. |
 | `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints the open comments of every board, with the files and the place each one points at. |
@@ -67,8 +71,8 @@ Before you work in the design folder, run `unbuilt guide` and follow it.
 
 ## Documentation
 
-- [The design folder](docs/design-folder.md) describes the layout, `unbuilt.toml`, the class names, and what a product provides.
-- [The token source](docs/tokens.md) describes the format, what the reader refuses, and what each emitter writes.
+- [The design folder](docs/design-folder.md) describes the layout, `unbuilt.toml` with its release and its copies, the class names, and what a product provides.
+- [The token source](docs/tokens.md) describes the format, what the reader refuses, the command line of `generate`, and what each emitter writes.
 - [The check](docs/check.md) lists each rule, its problem lines, and the exit codes.
 - [Screens and boards](docs/boards.md) describes the markup of a board, the theme pins, and what `board.js` adds.
 - [Review comments](docs/comments.md) describes the comment file, the endpoint that saves it, and the commands.

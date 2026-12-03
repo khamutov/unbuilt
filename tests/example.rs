@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use unbuilt::cli::run;
+use unbuilt::settings::Settings;
 
 struct Ran {
     code: u8,
@@ -50,8 +51,8 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// The example inside a repository of its own, as far as the generator can tell: a folder with a
-/// `.git` in it. A generated file names its source by the path from the nearest `.git`, and
-/// without one it names the path as given, which depends on where the tests were checked out.
+/// `.git` in it. A generated file names its source by the path from the nearest `.git`, and the
+/// files of the example say `examples/almanac/almanac.tokens.json`.
 struct Repository {
     dir: TempDir,
 }
@@ -64,30 +65,17 @@ impl Repository {
         Repository { dir }
     }
 
-    fn path(&self, relative: &str) -> PathBuf {
-        self.dir.path().join("examples").join(relative)
+    fn folder(&self) -> PathBuf {
+        self.dir.path().join("examples")
     }
 
-    /// The command that writes the generated files of the example, with `--check` so that it
-    /// writes nothing.
+    fn path(&self, relative: &str) -> PathBuf {
+        self.folder().join(relative)
+    }
+
+    /// `unbuilt generate DIR --check` on the example, which writes nothing.
     fn generate_check(&self) -> Ran {
-        let product = self.path("almanac");
-        let file = |name: &str| text(&product.join(name)).to_owned();
-        design(&[
-            "generate",
-            &file("almanac.tokens.json"),
-            "--write",
-            &format!("css={}", file("tokens.css")),
-            "--write",
-            &format!("themes={}", file("themes.css")),
-            "--write",
-            &format!("raw-page={}", file("raw.html")),
-            "--write",
-            &format!("semantic-page={}", file("semantic.html")),
-            "--chrome",
-            text(&product),
-            "--check",
-        ])
+        design(&["generate", text(&self.folder()), "--check"])
     }
 }
 
@@ -135,6 +123,23 @@ fn a_hand_edit_of_a_generated_file_or_of_a_header_of_the_example_is_stale() {
         fs::write(&path, current).unwrap();
     }
     assert_eq!(repository.generate_check().code, 0);
+}
+
+#[test]
+fn the_example_names_the_release_that_this_crate_is() {
+    let file = examples().join("unbuilt.toml");
+    let settings = Settings::parse(&fs::read_to_string(&file).unwrap()).unwrap();
+    let running = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        settings
+            .unbuilt
+            .map(|release| release.to_string())
+            .as_deref(),
+        Some(running),
+        "the crate is {running}, and a command refuses a folder that names another release. Change \
+         the `unbuilt` key of {} to \"{running}\".",
+        file.display()
+    );
 }
 
 #[test]

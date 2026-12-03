@@ -1,4 +1,4 @@
-//! The command line: `unbuilt generate` writes the files that come from a token source, `unbuilt
+//! The command line: `unbuilt generate` writes the files that come from the token sources, `unbuilt
 //! check` holds the pages and stylesheets to their rules, `unbuilt serve` serves the folder, and
 //! `unbuilt comments ...` lists the comments of the boards, answers them and checks the files, and
 //! `unbuilt guide` prints the instructions for a coding agent. Every command writes its answer to
@@ -6,6 +6,7 @@
 
 use crate::check::{Problem, check, locate};
 use crate::comments::{Author, Comment, CommentFile, Op, Pin, Status, Text, apply};
+use crate::folder;
 use crate::generate::{self, Emitter, Outcome, Request};
 use crate::lint;
 use crate::names::{BoardName, ProductName};
@@ -29,20 +30,26 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Write the files that come from a token source, or with --check say which are stale.
+    /// Write the files that come from the token sources, or with --check say which are stale.
+    ///
+    /// Given a design folder, which holds unbuilt.toml, it writes everything for every product that
+    /// the file names: for a product NAME, NAME/tokens.css, themes.css, raw.html and semantic.html
+    /// from NAME/NAME.tokens.json, the header of the pages, site.css, board.css and board.js, and
+    /// the copies that the file names. It takes no --write and no --chrome.
+    ///
+    /// Given a token source, it is the low-level form: it writes the files that --write and
+    /// --chrome name, and nothing else.
     Generate {
-        /// The token source, such as almanac/almanac.tokens.json.
-        source: PathBuf,
-        /// A file to write, as EMITTER=PATH, such as css=tokens.css. Repeat it for more files.
-        #[arg(
-            long = "write",
-            value_name = "EMITTER=PATH",
-            value_parser = output,
-            required_unless_present = "chrome"
-        )]
+        /// A design folder that holds unbuilt.toml, or a token source such as
+        /// almanac/almanac.tokens.json.
+        #[arg(value_name = "DIR|SOURCE")]
+        target: PathBuf,
+        /// With a token source, a file to write, as EMITTER=PATH, such as css=tokens.css. Repeat it
+        /// for more files.
+        #[arg(long = "write", value_name = "EMITTER=PATH", value_parser = output)]
         outputs: Vec<(Emitter, PathBuf)>,
-        /// A product folder. The run writes the header between the chrome markers of its pages, and
-        /// site.css, board.css and board.js at its root.
+        /// With a token source, a product folder. The run writes the header between the chrome
+        /// markers of its pages, and site.css, board.css and board.js at its root.
         #[arg(long, value_name = "DIR")]
         chrome: Vec<PathBuf>,
         /// Write nothing, and exit 1 when a file differs from what would be written.
@@ -153,20 +160,11 @@ where
     };
     match cli.command {
         Command::Generate {
-            source,
+            target,
             outputs,
             chrome,
             check,
-        } => generate(
-            &Request {
-                source,
-                outputs,
-                chrome,
-            },
-            check,
-            out,
-            err,
-        ),
+        } => generate(&target, outputs, chrome, check, out, err),
         Command::Check { dir } => check_pages(&dir, out, err),
         Command::Serve { dir, port } => serve(&dir, port, out, err),
         Command::Comments { command } => comments(command, out, err),
@@ -202,9 +200,59 @@ fn output(text: &str) -> Result<(Emitter, PathBuf), String> {
 }
 
 /// Exits 0 when every file is written or current, 1 when `--check` finds a file that differs, and
-/// 2 when the source or a page is refused or a file cannot be read or written.
-fn generate(request: &Request, check: bool, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    let done = generate::plan(request).and_then(|plan| generate::settle(&plan, !check));
+/// 2 when the arguments do not fit one of the two forms, the settings or the source or a page is
+/// refused, or a file cannot be read or written.
+///
+/// A target that is a folder is the form with no other argument, and a target that is not one is a
+/// token source. A source that is not there is a source, so the run says it could not read it.
+fn generate(
+    target: &Path,
+    outputs: Vec<(Emitter, PathBuf)>,
+    chrome: Vec<PathBuf>,
+    check: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let shown = target.display();
+    let is_folder = target.is_dir();
+    let requests = match (is_folder, outputs.is_empty() && chrome.is_empty()) {
+        (true, true) => match folder_requests(target) {
+            Ok(requests) => requests,
+            Err(failure) => {
+                writeln!(err, "error: {failure}").ok();
+                return 2;
+            }
+        },
+        (true, false) => {
+            writeln!(
+                err,
+                "error: {shown} is a folder, and `unbuilt generate DIR` takes no --write and no \
+                 --chrome, because {} names what it writes. Those two options go with a token \
+                 source, as in `unbuilt generate SOURCE --write EMITTER=PATH`",
+                settings::FILE
+            )
+            .ok();
+            return 2;
+        }
+        (false, true) => {
+            writeln!(
+                err,
+                "error: {shown} is not a folder, so it is read as a token source, and a token \
+                 source takes --write EMITTER=PATH or --chrome DIR. To write everything for a \
+                 design folder, give the folder that holds {}",
+                settings::FILE
+            )
+            .ok();
+            return 2;
+        }
+        (false, false) => vec![Request {
+            source: target.to_path_buf(),
+            named_as: None,
+            outputs,
+            chrome,
+        }],
+    };
+    let done = generate::plan_all(&requests).and_then(|plan| generate::settle(&plan, !check));
     let done = match done {
         Ok(done) => done,
         Err(failure) => {
@@ -225,15 +273,34 @@ fn generate(request: &Request, check: bool, out: &mut dyn Write, err: &mut dyn W
         writeln!(out, "{word} {}", path.display()).ok();
     }
     if stale > 0 {
+        let (from, rerun) = if is_folder {
+            (
+                format!("the token sources of the design folder `{shown}`"),
+                format!(
+                    "`unbuilt generate {}` without --check",
+                    quote(&shown.to_string())
+                ),
+            )
+        } else {
+            (
+                shown.to_string(),
+                "`unbuilt generate` with the same arguments and without --check".to_owned(),
+            )
+        };
         writeln!(
             err,
-            "{stale} generated file(s) differ from {}. Run `unbuilt generate` with the same arguments and without --check, and commit the result.",
-            request.source.display()
+            "{stale} generated file(s) differ from {from}. Run {rerun}, and commit the result."
         )
         .ok();
         return 1;
     }
     0
+}
+
+/// The requests for every product that the settings of the design folder `dir` name.
+fn folder_requests(dir: &Path) -> Result<Vec<Request>, settings::SettingsError> {
+    let settings = settings::read(dir)?;
+    folder::requests(dir, &settings).map_err(|fault| settings::SettingsError::of(dir, fault))
 }
 
 /// Prints each problem as `file:line: [rule] message` and exits 1 when there is one. Exits 2 when
