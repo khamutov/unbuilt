@@ -2,6 +2,7 @@
 //! made, so a path is never built from a string that was not.
 
 use crate::refusal::Refusal;
+use std::borrow::Borrow;
 use std::fmt;
 
 macro_rules! checked_name {
@@ -30,6 +31,13 @@ macro_rules! checked_name {
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str(&self.0)
+            }
+        }
+
+        /// A map keyed by the name is looked up by its text, which compares and hashes the same.
+        impl Borrow<str> for $name {
+            fn borrow(&self) -> &str {
+                &self.0
             }
         }
     };

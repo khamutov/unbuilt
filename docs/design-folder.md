@@ -76,7 +76,7 @@ prefix = "al-"
 |---|---|---|
 | `unbuilt` | A string, `MAJOR.MINOR.PATCH`. Optional. | The release of unbuilt that draws this folder. See [the release](#the-release). |
 | `forbid` | A list of strings. Optional. | Text that no page or stylesheet may hold, such as the path of the app. A string counts only when no letter, digit or `_` follows it, so `../app` matches `../app/main.ts` and does not match `../apple`. `node_modules` is always forbidden. A file that holds one breaks the rule [`outside`](check.md#outside). An empty string is refused. |
-| `[product.<folder>]` | A table for each product, named by the product's folder. | The settings of one product. |
+| `[product.<folder>]` | A table for each product, named by the product's folder. | The settings of one product. The name holds lower-case letters, digits and dashes. Any other name is refused. |
 | `prefix` | A string in a product table. Required. | What every class starts with in a stylesheet that a person writes in a folder under the product, such as `components/` or `screens/`. See the rule [`prefix`](check.md#prefix). An empty prefix is refused. |
 | `[product.<folder>.copies]` | A table in a product table. Optional. | Extra files that `generate` writes. See [copies](#copies). |
 

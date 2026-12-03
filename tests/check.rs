@@ -2595,6 +2595,30 @@ mod the_settings_file {
     }
 
     #[test]
+    fn a_product_name_that_is_not_a_folder_name_is_exit_2_with_the_message_that_generate_gives() {
+        let fixture = Fixture::components();
+        fixture.put(
+            settings::FILE,
+            &format!(
+                "{}\n[product.Almanac_2]\nprefix = \"al-\"\n",
+                common::settings("p")
+            ),
+        );
+        fixture.put("Almanac_2/index.html", "<p>Almanac</p>");
+        let err = refused(&fixture);
+        assert_eq!(
+            err,
+            format!(
+                "error: {} has [product.Almanac_2], and Almanac_2 is not a folder name that this \
+                 design uses, which is lower-case letters, digits and dashes\n",
+                named(&fixture)
+            )
+        );
+        let (code, _, generated) = design(&["generate", fixture.dir.path().to_str().unwrap()]);
+        assert_eq!((code, generated), (2, err));
+    }
+
+    #[test]
     fn an_empty_prefix_is_exit_2_and_names_the_product() {
         let fixture = Fixture::components();
         fixture.put(settings::FILE, "[product.p]\nprefix = \"\"\n");

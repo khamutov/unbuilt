@@ -3,11 +3,13 @@
 //! start and which names no file may mention, and where an app keeps copies of what `generate`
 //! writes.
 //!
-//! The file is parsed once, here, so a rule reads a `Settings` that holds no empty prefix and no
-//! empty name, and a key that this module does not read is refused and not dropped. A file that
-//! names another release than the running one is refused before anything else in it is read.
+//! The file is parsed once, here, so a rule reads a `Settings` that holds no empty prefix, no
+//! empty name and no product whose name is not a folder name, and a key that this module does not
+//! read is refused and not dropped. A file that names another release than the running one is
+//! refused before anything else in it is read.
 
 use crate::generate::Emitter;
+use crate::names::ProductName;
 use crate::release::Release;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -22,18 +24,26 @@ pub const FILE: &str = "unbuilt.toml";
 /// Where to get the release that a file asks for.
 const REPOSITORY: &str = "https://github.com/khamutov/unbuilt";
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// The release of unbuilt that draws the folder. When it is set, a command that reads this
     /// file runs only as that release.
     pub unbuilt: Option<Release>,
     /// Names that no page or stylesheet may mention, such as where the app lives.
-    #[serde(default)]
     pub forbid: Vec<String>,
     /// The settings of each product, by the name of its folder.
+    pub products: BTreeMap<ProductName, ProductSettings>,
+}
+
+/// The file as TOML reads it, before the names of its products are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    unbuilt: Option<Release>,
+    #[serde(default)]
+    forbid: Vec<String>,
     #[serde(default, rename = "product")]
-    pub products: BTreeMap<String, ProductSettings>,
+    products: BTreeMap<String, ProductSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -95,31 +105,46 @@ impl Settings {
 
     /// Reads the text of a settings file, whatever release it names.
     pub fn parse(text: &str) -> Result<Settings, Fault> {
-        let settings: Settings =
+        let file: File =
             toml::from_str(text).map_err(|error| Fault::Malformed(error.to_string()))?;
-        if settings.forbid.iter().any(String::is_empty) {
+        if file.forbid.iter().any(String::is_empty) {
             return Err(Fault::EmptyName);
         }
-        if let Some(product) = settings
+        let products = file
             .products
+            .into_iter()
+            .map(|(name, product)| match ProductName::parse(&name) {
+                Ok(name) => Ok((name, product)),
+                Err(_) => Err(Fault::ProductName(name)),
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        if let Some(product) = products
             .iter()
             .find_map(|(product, one)| one.prefix.is_empty().then_some(product))
         {
-            return Err(Fault::EmptyPrefix(product.clone()));
+            return Err(Fault::EmptyPrefix(product.to_string()));
         }
-        Ok(settings)
+        Ok(Settings {
+            unbuilt: file.unbuilt,
+            forbid: file.forbid,
+            products,
+        })
     }
 
     /// Whether the folders that are products are the products that the settings name.
     pub fn agree_with(&self, products: &[String]) -> Result<(), Fault> {
         if let Some(product) = products
             .iter()
-            .find(|product| !self.products.contains_key(*product))
+            .find(|product| !self.products.contains_key(product.as_str()))
         {
             return Err(Fault::NoEntry(product.clone()));
         }
-        match self.products.keys().find(|key| !products.contains(key)) {
-            Some(product) => Err(Fault::NoFolder(product.clone())),
+        match self
+            .products
+            .keys()
+            .find(|key| !products.iter().any(|product| product == key.as_str()))
+        {
+            Some(product) => Err(Fault::NoFolder(product.to_string())),
             None => Ok(()),
         }
     }
@@ -289,6 +314,21 @@ mod tests {
             refused("[product.p]\nprefix = \"\"\n"),
             "d/unbuilt.toml gives the product p an empty prefix, and every class of a product starts with its prefix"
         );
+    }
+
+    #[test]
+    fn a_product_name_that_is_not_one_folder_name_is_refused_before_a_path_is_built_from_it() {
+        for name in ["../app", "a/b", "A", "Almanac_2", "", ".", "a b"] {
+            assert_eq!(
+                refused(&format!("[product.\"{name}\"]\nprefix = \"x-\"\n")),
+                format!(
+                    "d/unbuilt.toml has [product.{name}], and {name} is not a folder name that \
+                     this design uses, which is lower-case letters, digits and dashes"
+                ),
+                "{name:?}"
+            );
+        }
+        assert!(Settings::parse("[product.almanac-2]\nprefix = \"al-\"\n").is_ok());
     }
 
     #[test]

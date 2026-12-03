@@ -7,7 +7,6 @@
 //! the settings name is one more output of its emitter.
 
 use crate::generate::{Emitter, Request};
-use crate::names::ProductName;
 use crate::settings::{Fault, Settings};
 use clap::ValueEnum;
 use std::path::{Path, PathBuf};
@@ -26,8 +25,7 @@ pub fn requests(dir: &Path, settings: &Settings) -> Result<Vec<Request>, Fault> 
     };
     let mut requests = Vec::new();
     for (name, product) in &settings.products {
-        ProductName::parse(name).map_err(|_| Fault::ProductName(name.clone()))?;
-        let folder = base.join(name);
+        let folder = base.join(name.as_str());
         let source = format!("{name}.tokens.json");
         let own = Emitter::value_variants()
             .iter()
@@ -39,7 +37,7 @@ pub fn requests(dir: &Path, settings: &Settings) -> Result<Vec<Request>, Fault> 
         });
         requests.push(Request {
             source: folder.join(&source),
-            named_as: Some(Path::new(name).join(&source)),
+            named_as: Some(Path::new(name.as_str()).join(&source)),
             outputs: own.chain(copies).collect(),
             chrome: vec![folder],
         });
@@ -163,19 +161,5 @@ mod tests {
             requests(Path::new("d"), &settings("forbid = [\"x\"]\n")),
             Err(Fault::NoProducts)
         ));
-    }
-
-    #[test]
-    fn a_product_name_that_is_not_one_folder_is_refused_before_a_path_is_built_from_it() {
-        for name in ["../app", "a/b", "A", "", ".", "a b"] {
-            let text = format!("[product.\"{name}\"]\nprefix = \"x-\"\n");
-            assert!(
-                matches!(
-                    requests(Path::new("d"), &settings(&text)),
-                    Err(Fault::ProductName(ref found)) if found == name
-                ),
-                "{name:?}"
-            );
-        }
     }
 }
