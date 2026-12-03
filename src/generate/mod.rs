@@ -32,6 +32,7 @@ pub mod source;
 mod testing;
 pub mod tokens;
 
+use crate::title::Title;
 use assets::Asset;
 use board_links::BoardLink;
 use chrome::PagePath;
@@ -67,7 +68,8 @@ impl fmt::Display for Provenance {
 pub struct Build {
     pub tokens: Tokens,
     pub provenance: Provenance,
-    /// "Almanac", as a page title says it.
+    /// The name of the product as its pages say it: its title, or `Almanac` for a source called
+    /// `almanac.tokens.json` that has none. The header and the two token pages write it.
     pub product: String,
 }
 
@@ -142,6 +144,8 @@ pub struct Request {
     /// Product folders whose pages get the header between their chrome markers, and which get the
     /// three files of the tool's own (`assets`) at their root.
     pub chrome: Vec<PathBuf>,
+    /// What the pages call the product. `None` says the name that its source file gives.
+    pub title: Option<Title>,
 }
 
 #[derive(Debug)]
@@ -224,7 +228,7 @@ pub fn plan(request: &Request) -> Result<Plan, Failure> {
             generator: GENERATOR,
             source: source_label(&request.source, request.named_as.as_deref()),
         },
-        product: product_name(&request.source),
+        product: product_name(&request.source, request.title.as_ref()),
     };
 
     let mut files = Vec::new();
@@ -370,17 +374,25 @@ fn label_for(given: &Path, real: &Path, root: Option<&Path>) -> String {
     }
 }
 
+/// The name that the pages of the product of `source` show: its title, and with none,
 /// `almanac.tokens.json` is the product `Almanac`.
-fn product_name(source: &Path) -> String {
+fn product_name(source: &Path, title: Option<&Title>) -> String {
     let file = source
         .file_name()
         .and_then(OsStr::to_str)
         .unwrap_or_default();
-    display_name(file.strip_suffix(".tokens.json").unwrap_or(file))
+    shown_name(file.strip_suffix(".tokens.json").unwrap_or(file), title)
 }
 
-/// The name of a product as its pages say it: the folder `almanac` is `Almanac`, and `acme-web`
-/// is `Acme-web`.
+/// The name that the pages of a product show: its title when it has one, and otherwise `name`
+/// made by `display_name`. The word `design` that follows it in the header and in a page title is
+/// not part of it.
+pub fn shown_name(name: &str, title: Option<&Title>) -> String {
+    title.map_or_else(|| display_name(name), |title| title.as_str().to_owned())
+}
+
+/// The name of a product as its pages say it when it has no title: the folder `almanac` is
+/// `Almanac`, and `acme-web` is `Acme-web`.
 pub fn display_name(name: &str) -> String {
     let mut chars = name.chars();
     match chars.next() {
@@ -473,8 +485,26 @@ mod tests {
             ("SMALL.tokens.json", "Small"),
             ("plain.json", "Plain.json"),
         ] {
-            assert_eq!(product_name(Path::new(file)), product, "{file}");
+            assert_eq!(product_name(Path::new(file), None), product, "{file}");
         }
+    }
+
+    #[test]
+    fn a_title_is_the_name_of_the_product_whatever_its_source_is_called() {
+        let title: Title = "ACME Web".parse().unwrap();
+        for file in [
+            "acme-web.tokens.json",
+            "dir/Small.tokens.json",
+            "plain.json",
+        ] {
+            assert_eq!(
+                product_name(Path::new(file), Some(&title)),
+                "ACME Web",
+                "{file}"
+            );
+        }
+        assert_eq!(shown_name("acme-web", Some(&title)), "ACME Web");
+        assert_eq!(shown_name("acme-web", None), "Acme-web");
     }
 
     #[test]

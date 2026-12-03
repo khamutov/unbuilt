@@ -906,3 +906,89 @@ mod chrome {
         assert_eq!(board_list(&tree.read("design/q/boards/c.html")), None);
     }
 }
+
+mod title {
+    use super::*;
+
+    const MARKED: &str = "<body>\n<!-- chrome:begin -->\n<!-- chrome:end -->\n</body>\n";
+    const MARKUP: &str = "A & <B>";
+    const IN_A_PAGE: &str = "A &amp; &lt;B&gt;";
+
+    /// A run that writes the two token pages and the header of the one page of `design/p`, with
+    /// `extra` after its arguments.
+    fn run(extra: &[&str]) -> (Tree, Ran) {
+        let tree = tree(&paged());
+        tree.put("design/p/index.html", MARKED);
+        let pages = tree.arg("design/p");
+        let mut args = vec!["--chrome", pages.as_str()];
+        args.extend_from_slice(extra);
+        let ran = tree.generate(
+            &[
+                "raw-page=design/p/raw.html",
+                "semantic-page=design/p/semantic.html",
+            ],
+            &args,
+        );
+        (tree, ran)
+    }
+
+    const FILES: [&str; 3] = [
+        "design/p/index.html",
+        "design/p/raw.html",
+        "design/p/semantic.html",
+    ];
+
+    #[test]
+    fn without_a_title_the_name_of_the_source_names_the_product() {
+        let (tree, ran) = run(&[]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        assert!(tree.read("design/p/index.html").contains(">P design</a>"));
+        assert!(
+            tree.read("design/p/raw.html")
+                .contains("<title>Raw tokens - P design</title>")
+        );
+    }
+
+    #[test]
+    fn a_title_names_the_product_in_the_header_and_in_the_title_of_both_token_pages() {
+        let plain = run(&[]).0;
+        let (tree, ran) = run(&["--title", MARKUP]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        for file in FILES {
+            let expected = plain
+                .read(file)
+                .replace("P design", &format!("{IN_A_PAGE} design"));
+            assert_eq!(tree.read(file), expected, "{file}");
+            assert_ne!(tree.read(file), plain.read(file), "{file}");
+            assert!(!tree.read(file).contains("<B>"), "{file}");
+        }
+        assert!(tree.read("design/p/semantic.html").contains(&format!(
+            "<title>Semantic tokens - {IN_A_PAGE} design</title>"
+        )));
+    }
+
+    #[test]
+    fn check_compares_with_the_title_it_is_given() {
+        let (tree, _) = run(&["--title", MARKUP]);
+        let same = run_check(&tree, &["--title", MARKUP]);
+        assert_eq!(same.code, 0, "{}{}", same.out, same.err);
+        let other = run_check(&tree, &["--title", "Other"]);
+        assert_eq!(other.code, 1, "{}{}", other.out, other.err);
+        assert_eq!(other.out.matches("STALE").count(), 3, "{}", other.out);
+        let none = run_check(&tree, &[]);
+        assert_eq!(none.code, 1, "{}{}", none.out, none.err);
+    }
+
+    fn run_check(tree: &Tree, extra: &[&str]) -> Ran {
+        let pages = tree.arg("design/p");
+        let mut args = vec!["--chrome", pages.as_str(), "--check"];
+        args.extend_from_slice(extra);
+        tree.generate(
+            &[
+                "raw-page=design/p/raw.html",
+                "semantic-page=design/p/semantic.html",
+            ],
+            &args,
+        )
+    }
+}

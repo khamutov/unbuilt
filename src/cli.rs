@@ -17,6 +17,7 @@ use crate::server::Server;
 use crate::settings;
 use crate::stamp::Stamp;
 use crate::store::{self, Changed, StoreError};
+use crate::title::Title;
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::ffi::OsString;
@@ -40,6 +41,10 @@ enum Command {
     /// made too, or, when there is one, ends with a new [product.PRODUCT] table and keeps every
     /// other byte. It never overwrites, and it writes nothing when it refuses.
     ///
+    /// The pages show the product as its name with a capital, such as Acme-web. Give --title to
+    /// name it otherwise, such as "ACME Web". The title goes in the new table, and in the pages
+    /// where the example says Almanac.
+    ///
     /// The new pages still draw the example's calendar screens. Replace them with your own.
     Init {
         /// The design folder, such as design. Use . for the folder you are in.
@@ -51,16 +56,21 @@ enum Command {
         /// letters of the name and a dash.
         #[arg(long)]
         prefix: Option<Prefix>,
+        /// The name that the pages show, such as "ACME Web": one line of at most 80 characters. By
+        /// default it is the name of the product with a capital, such as Acme-web.
+        #[arg(long, value_name = "TEXT")]
+        title: Option<Title>,
     },
     /// Write the files that come from the token sources, or with --check say which are stale.
     ///
     /// Given a design folder, which holds unbuilt.toml, it writes everything for every product that
     /// the file names: for a product NAME, NAME/tokens.css, themes.css, raw.html and semantic.html
     /// from NAME/NAME.tokens.json, the header of the pages, site.css, board.css and board.js, and
-    /// the copies that the file names. It takes no --write and no --chrome.
+    /// the copies that the file names. It takes no --write, no --chrome and no --title.
     ///
     /// Given a token source, it is the low-level form: it writes the files that --write and
-    /// --chrome name, and nothing else.
+    /// --chrome name, and nothing else. It does not read unbuilt.toml, so --title gives it the
+    /// title that the file holds for a product.
     Generate {
         /// A design folder that holds unbuilt.toml, or a token source such as
         /// almanac/almanac.tokens.json.
@@ -74,6 +84,10 @@ enum Command {
         /// markers of its pages, and site.css, board.css and board.js at its root.
         #[arg(long, value_name = "DIR")]
         chrome: Vec<PathBuf>,
+        /// With a token source, the name that the pages show, as the key title does in
+        /// unbuilt.toml. By default it is the name of the source with a capital, such as Almanac.
+        #[arg(long, value_name = "TEXT")]
+        title: Option<Title>,
         /// Write nothing, and exit 1 when a file differs from what would be written.
         #[arg(long)]
         check: bool,
@@ -189,13 +203,15 @@ where
             dir,
             product,
             prefix,
-        } => start(&dir, &product, prefix, out, err),
+            title,
+        } => start(&dir, product, prefix, title, out, err),
         Command::Generate {
             target,
             outputs,
             chrome,
+            title,
             check,
-        } => generate(&target, outputs, chrome, check, out, err),
+        } => generate(&target, outputs, chrome, title, check, out, err),
         Command::Check { dir } => check_pages(&dir, out, err),
         Command::Serve {
             dir,
@@ -247,12 +263,13 @@ fn output(text: &str) -> Result<(Emitter, PathBuf), String> {
 /// that fails after others succeeded says which files are there.
 fn start(
     dir: &Path,
-    product: &ProductName,
+    product: ProductName,
     prefix: Option<Prefix>,
+    title: Option<Title>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let prefix = match prefix.map_or_else(|| Prefix::default_for(product), Ok) {
+    let prefix = match prefix.map_or_else(|| Prefix::default_for(&product), Ok) {
         Ok(prefix) => prefix,
         Err(error) => {
             writeln!(
@@ -263,7 +280,12 @@ fn start(
             return 2;
         }
     };
-    let plan = match init::plan(dir, product, &prefix) {
+    let start = init::Start {
+        product,
+        prefix,
+        title,
+    };
+    let plan = match init::plan(dir, &start) {
         Ok(plan) => plan,
         Err(refused) => {
             writeln!(err, "error: {refused}").ok();
@@ -281,7 +303,8 @@ fn start(
                 "Started the product {product}. Its pages still draw the example's calendar \
                  screens, and you replace them with yours. Run `unbuilt serve {}` to see them, and \
                  `unbuilt guide` to read the method.",
-                quote(&dir.display().to_string())
+                quote(&dir.display().to_string()),
+                product = start.product
             )
             .ok();
             0
@@ -316,13 +339,15 @@ fn generate(
     target: &Path,
     outputs: Vec<(Emitter, PathBuf)>,
     chrome: Vec<PathBuf>,
+    title: Option<Title>,
     check: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
     let shown = target.display();
     let is_folder = target.is_dir();
-    let requests = match (is_folder, outputs.is_empty() && chrome.is_empty()) {
+    let nothing_to_write = outputs.is_empty() && chrome.is_empty();
+    let requests = match (is_folder, nothing_to_write && title.is_none()) {
         (true, true) => match folder_requests(target) {
             Ok(requests) => requests,
             Err(failure) => {
@@ -333,15 +358,16 @@ fn generate(
         (true, false) => {
             writeln!(
                 err,
-                "error: {shown} is a folder, and `unbuilt generate DIR` takes no --write and no \
-                 --chrome, because {} names what it writes. Those two options go with a token \
-                 source, as in `unbuilt generate SOURCE --write EMITTER=PATH`",
+                "error: {shown} is a folder, and `unbuilt generate DIR` takes no --write, no \
+                 --chrome and no --title, because {} names what it writes and holds the title. \
+                 Those three options go with a token source, as in `unbuilt generate SOURCE \
+                 --write EMITTER=PATH`",
                 settings::FILE
             )
             .ok();
             return 2;
         }
-        (false, true) => {
+        (false, _) if nothing_to_write => {
             writeln!(
                 err,
                 "error: {shown} is not a folder, so it is read as a token source, and a token \
@@ -352,11 +378,12 @@ fn generate(
             .ok();
             return 2;
         }
-        (false, false) => vec![Request {
+        (false, _) => vec![Request {
             source: target.to_path_buf(),
             named_as: None,
             outputs,
             chrome,
+            title,
         }],
     };
     let done = generate::plan_all(&requests).and_then(|plan| generate::settle(&plan, !check));

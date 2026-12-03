@@ -109,10 +109,10 @@ unbuilt generate . --check
 The low-level form takes one token source and the files to write. It does not read `unbuilt.toml`, so the [release](design-folder.md#the-release) in it does not apply. Use it for a layout that the folder form does not fit. The source is a file, and the command needs at least one `--write` or `--chrome`:
 
 ```
-unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--check]
+unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--title TEXT] [--check]
 ```
 
-`--write EMITTER=PATH` names an emitter and the file it writes. It may repeat, so one emitter may write two files. `--chrome DIR` names a product folder. The run writes the header between the chrome markers of its pages, and `site.css`, `board.css` and `board.js` at its root. From `examples/`, this writes what `unbuilt generate .` writes for Almanac:
+`--write EMITTER=PATH` names an emitter and the file it writes. It may repeat, so one emitter may write two files. `--chrome DIR` names a product folder. The run writes the header between the chrome markers of its pages, and `site.css`, `board.css` and `board.js` at its root. `--title TEXT` names the product in the header and in the title of the two token pages. Without it, the name is the name before `.tokens.json` with a capital. The file form does not read `unbuilt.toml`, so for a product whose table there has a [`title`](design-folder.md#the-title), give the same text here, and both forms write the same bytes. From `examples/`, this writes what `unbuilt generate .` writes for Almanac:
 
 ```sh
 unbuilt generate almanac/almanac.tokens.json \
@@ -121,7 +121,7 @@ unbuilt generate almanac/almanac.tokens.json \
 	--chrome almanac
 ```
 
-Give a folder together with `--write` or `--chrome`, or a file with neither, and `generate` exits with 2 and says which form takes which arguments. A token source that is not there is read as a file, so the message is `could not read` and its path.
+Give a folder together with `--write`, `--chrome` or `--title`, or a file with neither `--write` nor `--chrome`, and `generate` exits with 2 and says which form takes which arguments. A `--title` that is empty, that is only spaces, that has a line break in it, or that is longer than 80 characters is refused with exit code 2 and writes nothing. A token source that is not there is read as a file, so the message is `could not read` and its path.
 
 ## What each emitter writes
 

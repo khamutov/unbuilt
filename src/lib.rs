@@ -25,4 +25,5 @@ pub mod server;
 pub mod settings;
 pub mod stamp;
 pub mod store;
+pub mod title;
 pub mod watch;

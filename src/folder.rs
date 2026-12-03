@@ -4,7 +4,8 @@
 //! The names are fixed, because the pages of the tool link them. A product `almanac` has its token
 //! source at `almanac/almanac.tokens.json`, each emitter writes the file that `Emitter::file`
 //! names beside it, and the product's folder is the one whose pages get the header. A copy that
-//! the settings name is one more output of its emitter.
+//! the settings name is one more output of its emitter. The title that the settings give the
+//! product is the one the request carries, which is how the pages come to show it.
 
 use crate::generate::{Emitter, Request};
 use crate::names::ProductName;
@@ -40,6 +41,7 @@ pub fn request(base: &Path, name: &ProductName, product: &ProductSettings) -> Re
         named_as: Some(Path::new(name.as_str()).join(&source)),
         outputs: own.chain(copies).collect(),
         chrome: vec![folder],
+        title: product.title.clone(),
     }
 }
 
@@ -61,6 +63,7 @@ pub fn requests(dir: &Path, settings: &Settings) -> Result<Vec<Request>, Fault> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::title::Title;
 
     fn settings(text: &str) -> Settings {
         Settings::parse(text).unwrap()
@@ -166,6 +169,19 @@ mod tests {
                 "d/zed/zed.tokens.json"
             ]
         );
+    }
+
+    #[test]
+    fn a_request_carries_the_title_of_its_product_and_none_when_the_product_has_none() {
+        let found = requests(
+            Path::new("d"),
+            &settings(
+                "[product.a]\nprefix = \"a-\"\ntitle = \"ACME Web\"\n\n[product.b]\nprefix = \"b-\"\n",
+            ),
+        )
+        .unwrap();
+        assert_eq!(found[0].title.as_ref().map(Title::as_str), Some("ACME Web"));
+        assert_eq!(found[1].title, None);
     }
 
     #[test]

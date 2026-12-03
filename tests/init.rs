@@ -540,6 +540,10 @@ fn a_settings_file_that_cannot_be_used_stops_init_before_it_writes() {
         ("forbid = [\n", "unbuilt.toml is not valid: "),
         ("[product.acme-old]\nprefix = \"\"\n", "an empty prefix"),
         ("unbuilt = \"0.3\"\n", "is not a release"),
+        (
+            "[product.acme-old]\nprefix = \"ao-\"\ntitle = \"\"\n",
+            "gives the product acme-old a title that cannot be used",
+        ),
     ] {
         let case = Case::new();
         case.put("unbuilt.toml", body);
@@ -554,6 +558,10 @@ fn a_settings_file_that_cannot_be_used_stops_init_before_it_writes() {
     inline.refused(
         &["acme"],
         "Add the table by hand: [product.acme] with the key prefix = \"ac-\"",
+    );
+    inline.refused(
+        &["acme", "--title", "ACME \"X\""],
+        "Add the table by hand: [product.acme] with the keys prefix = \"ac-\" and title = \"ACME \\\"X\\\"\"",
     );
 }
 
@@ -620,4 +628,336 @@ fn a_started_product_can_be_started_again_under_another_name_and_the_pages_do_no
         }
     }
     assert_current_and_clean(&dir);
+}
+
+mod title {
+    use super::*;
+
+    /// A title that holds a quote, a backslash, an ampersand, a tag and an apostrophe, which a
+    /// TOML string, a JSON string and a page each spell their own way.
+    const AWKWARD: &str = "Cats & \"Dogs\" \\ <1> O'Neil";
+    const AWKWARD_IN_TOML: &str = "title = \"Cats & \\\"Dogs\\\" \\\\ <1> O'Neil\"\n";
+    const AWKWARD_IN_A_PAGE: &str = "Cats &amp; &quot;Dogs&quot; \\ &lt;1&gt; O&#x27;Neil";
+    const AWKWARD_IN_JSON: &str = "Cats & \\\"Dogs\\\" \\\\ <1> O'Neil";
+    const NEW_FILE: &str =
+        "# Text that no page or stylesheet may hold, such as the path of the app.\nforbid = []\n\n";
+
+    /// `unbuilt init DIR PRODUCT --prefix PREFIX --title TITLE`.
+    fn init_titled(dir: &Path, product: &str, prefix: &str, title: &str) -> Ran {
+        design(&[
+            "init",
+            text(dir),
+            product,
+            "--prefix",
+            prefix,
+            "--title",
+            title,
+        ])
+    }
+
+    fn stale(ran: &Ran) -> Vec<String> {
+        ran.out
+            .lines()
+            .filter_map(|line| line.strip_prefix("STALE"))
+            .map(|rest| rest.trim().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_title_is_a_key_of_the_new_table_and_the_folder_that_results_is_current_and_clean() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        let ran = init_titled(&dir, "acme-web", "aw-", "ACME Web");
+        assert_started(&ran);
+        assert_eq!(
+            fs::read_to_string(dir.join("unbuilt.toml")).unwrap(),
+            format!(
+                "unbuilt = \"{RELEASE}\"\n{NEW_FILE}[product.acme-web]\nprefix = \"aw-\"\ntitle = \"ACME Web\"\n"
+            )
+        );
+        assert_current_and_clean(&dir);
+        let settings = unbuilt::settings::read(&dir).unwrap();
+        let read = settings.products["acme-web"].title.as_ref();
+        assert_eq!(read.map(|title| title.as_str()), Some("ACME Web"));
+    }
+
+    #[test]
+    fn the_pages_say_the_title_where_the_example_says_almanac_and_nowhere_say_the_derived_name() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        assert_started(&init_titled(&dir, "acme-web", "aw-", "ACME Web"));
+        let files = texts(&dir);
+        for (name, body) in &files {
+            assert!(!body.contains("Acme-web"), "{name}");
+            assert!(!body.to_lowercase().contains("almanac"), "{name}");
+        }
+        let header =
+            "<a class=\"site-title ub-text-title-s\" href=\"index.html\">ACME Web design</a>";
+        for page in ["index.html", "raw.html", "semantic.html"] {
+            assert!(
+                files[&format!("acme-web/{page}")].contains(header),
+                "{page}"
+            );
+        }
+        assert!(files["acme-web/index.html"].contains("<title>ACME Web design</title>"));
+        assert!(
+            files["acme-web/index.html"]
+                .contains("<h1 class=\"ub-text-title-l\">ACME Web design</h1>")
+        );
+        assert!(files["acme-web/raw.html"].contains("<title>Raw tokens - ACME Web design</title>"));
+        assert!(files["acme-web/boards/day.html"].contains("ACME Web design</a>"));
+        assert!(
+            files["acme-web/screens/day-open.html"]
+                .contains("<title>Monday, 1 March | ACME Web</title>")
+        );
+        assert!(files["acme-web/components/top-bar.html"].contains("</svg>ACME Web</a>"));
+    }
+
+    #[test]
+    fn a_titled_product_is_the_untitled_one_with_the_name_written_as_each_kind_of_file_spells_it() {
+        let plain = tempfile::tempdir().unwrap();
+        let named = tempfile::tempdir().unwrap();
+        assert_started(&init(&plain.path().join("d"), "acme-web", Some("aw-")));
+        assert_started(&init_titled(
+            &named.path().join("d"),
+            "acme-web",
+            "aw-",
+            AWKWARD,
+        ));
+        let (before, after) = (
+            texts(&plain.path().join("d")),
+            texts(&named.path().join("d")),
+        );
+        assert_eq!(
+            before.keys().collect::<Vec<_>>(),
+            after.keys().collect::<Vec<_>>()
+        );
+        let mut changed = 0;
+        for (name, old) in &before {
+            let expected = if name == "unbuilt.toml" {
+                format!("{old}{AWKWARD_IN_TOML}")
+            } else if name.ends_with(".html") {
+                old.replace("Acme-web", AWKWARD_IN_A_PAGE)
+            } else if name.ends_with(".json") {
+                old.replace("Acme-web", AWKWARD_IN_JSON)
+            } else {
+                old.clone()
+            };
+            assert_eq!(after[name], expected, "{name}");
+            changed += usize::from(after[name] != *old);
+        }
+        assert_eq!(
+            changed, 14,
+            "twelve pages, the token source and unbuilt.toml"
+        );
+        assert_current_and_clean(&named.path().join("d"));
+    }
+
+    #[test]
+    fn a_title_with_a_quote_or_a_backslash_is_a_valid_token_source_and_a_valid_settings_file() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        assert_started(&init_titled(&dir, "acme-web", "aw-", AWKWARD));
+        let source = fs::read_to_string(dir.join("acme-web/acme-web.tokens.json")).unwrap();
+        let source: serde_json::Value = serde_json::from_str(&source).unwrap();
+        let described = source["$description"].as_str().unwrap();
+        assert!(
+            described.starts_with(&format!("The design tokens of {AWKWARD}, the example")),
+            "{described}"
+        );
+        let settings = unbuilt::settings::read(&dir).unwrap();
+        let read = settings.products["acme-web"].title.as_ref();
+        assert_eq!(read.map(|title| title.as_str()), Some(AWKWARD));
+    }
+
+    #[test]
+    fn the_spaces_at_the_ends_of_a_title_are_not_written() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        assert_started(&init_titled(&dir, "acme-web", "aw-", "  ACME Web  "));
+        let toml = fs::read_to_string(dir.join("unbuilt.toml")).unwrap();
+        assert!(toml.ends_with("title = \"ACME Web\"\n"), "{toml}");
+        assert!(
+            texts(&dir)["acme-web/index.html"]
+                .contains("<h1 class=\"ub-text-title-l\">ACME Web design</h1>")
+        );
+    }
+
+    #[test]
+    fn a_second_product_with_a_title_joins_a_folder_that_has_one_and_keeps_its_bytes() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        assert_started(&init(&dir, "acme", None));
+        let file = dir.join("unbuilt.toml");
+        let before = fs::read_to_string(&file).unwrap();
+        let first = state(&dir.join("acme")).unwrap();
+        assert_started(&init_titled(&dir, "acme-web", "aw-", AWKWARD));
+        let after = fs::read_to_string(&file).unwrap();
+        assert_eq!(
+            after,
+            format!("{before}\n[product.acme-web]\nprefix = \"aw-\"\n{AWKWARD_IN_TOML}")
+        );
+        assert_eq!(state(&dir.join("acme")).unwrap(), first);
+        assert_current_and_clean(&dir);
+        let settings = unbuilt::settings::read(&dir).unwrap();
+        assert_eq!(settings.products["acme"].title, None);
+        assert!(settings.products["acme-web"].title.is_some());
+    }
+
+    #[test]
+    fn without_a_title_init_writes_no_title_key_and_the_names_the_folder_gives() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        assert_started(&init(&dir, "acme-web", Some("aw-")));
+        assert_eq!(
+            fs::read_to_string(dir.join("unbuilt.toml")).unwrap(),
+            format!("unbuilt = \"{RELEASE}\"\n{NEW_FILE}[product.acme-web]\nprefix = \"aw-\"\n")
+        );
+        let header =
+            "<a class=\"site-title ub-text-title-s\" href=\"index.html\">Acme-web design</a>";
+        assert!(texts(&dir)["acme-web/index.html"].contains(header));
+        assert!(
+            unbuilt::settings::read(&dir).unwrap().products["acme-web"]
+                .title
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_title_that_is_no_title_is_a_usage_error_and_writes_nothing() {
+        let long = "x".repeat(81);
+        let cases = [
+            (
+                "",
+                "a title is the name that the pages show, and this one is empty or only spaces",
+            ),
+            (
+                "   ",
+                "a title is the name that the pages show, and this one is empty or only spaces",
+            ),
+            (
+                "A\nB",
+                "a title is one line of text, and this one has a line break or another control character",
+            ),
+            (
+                "A\tB",
+                "a title is one line of text, and this one has a line break or another control character",
+            ),
+            (
+                long.as_str(),
+                "a title is at most 80 characters, and this one has 81",
+            ),
+        ];
+        for (value, says) in cases {
+            for existing in [false, true] {
+                let case = Case::new();
+                if existing {
+                    case.put(
+                        "unbuilt.toml",
+                        &format!("unbuilt = \"{RELEASE}\"\n\n[product.p]\nprefix = \"p-\"\n"),
+                    );
+                }
+                case.refused(&["acme", "--title", value], says);
+                case.refused(
+                    &["acme", "--prefix", "ac-", "--title", value],
+                    "--title <TEXT>",
+                );
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_title_that_is_not_text_is_a_usage_error_and_writes_nothing() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        let args: Vec<OsString> = vec![
+            "unbuilt".into(),
+            "init".into(),
+            dir.clone().into_os_string(),
+            "acme".into(),
+            "--title".into(),
+            OsString::from_vec(vec![b'A', 0xff]),
+        ];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(run(args, &mut out, &mut err), 2);
+        assert!(out.is_empty());
+        let err = String::from_utf8(err).unwrap();
+        assert!(err.starts_with("error: invalid UTF-8"), "{err}");
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_title_added_later_changes_the_headers_and_the_token_pages_and_no_page_a_person_wrote() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        assert_started(&init(&dir, "acme-web", Some("aw-")));
+        let file = dir.join("unbuilt.toml");
+        let toml = fs::read_to_string(&file).unwrap();
+        fs::write(
+            &file,
+            toml.replace(
+                "prefix = \"aw-\"\n",
+                "prefix = \"aw-\"\ntitle = \"ACME Web\"\n",
+            ),
+        )
+        .unwrap();
+        let before = texts(&dir);
+        let ran = design(&["generate", text(&dir), "--check"]);
+        assert_eq!(ran.code, 1, "{}{}", ran.out, ran.err);
+        let mut expected: Vec<String> = before
+            .keys()
+            .filter(|name| name.ends_with(".html") && !name.contains("/screens/"))
+            .map(|name| dir.join(name).display().to_string())
+            .collect();
+        expected.sort();
+        let mut found = stale(&ran);
+        found.sort();
+        assert_eq!(found, expected);
+        assert_eq!(design(&["check", text(&dir)]).code, 0);
+
+        let ran = design(&["generate", text(&dir)]);
+        assert_eq!(ran.code, 0, "{}{}", ran.out, ran.err);
+        let after = texts(&dir);
+        let changed: Vec<String> = after
+            .iter()
+            .filter(|(name, body)| before[*name] != **body)
+            .map(|(name, _)| dir.join(name).display().to_string())
+            .collect();
+        assert_eq!(changed, expected);
+        let index = &after["acme-web/index.html"];
+        assert!(
+            index.contains("href=\"index.html\">ACME Web design</a>"),
+            "{index}"
+        );
+        assert!(index.contains("<title>Acme-web design</title>"), "{index}");
+        assert!(
+            index.contains("<h1 class=\"ub-text-title-l\">Acme-web design</h1>"),
+            "{index}"
+        );
+        assert_current_and_clean(&dir);
+    }
+
+    #[test]
+    fn the_check_does_not_compare_the_title_or_the_h1_of_a_page_with_the_name_of_the_product() {
+        let tree = tempfile::tempdir().unwrap();
+        let dir = tree.path().join("design");
+        assert_started(&init_titled(&dir, "acme-web", "aw-", "ACME Web"));
+        let path = dir.join("acme-web/index.html");
+        let index = fs::read_to_string(&path).unwrap();
+        let other = index
+            .replace(
+                "<title>ACME Web design</title>",
+                "<title>Something else</title>",
+            )
+            .replace(
+                "<h1 class=\"ub-text-title-l\">ACME Web design</h1>",
+                "<h1 class=\"ub-text-title-l\">Another name</h1>",
+            );
+        assert_ne!(other, index);
+        fs::write(&path, other).unwrap();
+        assert_current_and_clean(&dir);
+    }
 }

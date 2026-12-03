@@ -57,9 +57,9 @@ unbuilt serve design
 
 | Command | What it does |
 |---|---|
-| `unbuilt init DIR PRODUCT [--prefix PREFIX]` | Starts a product from the example, in the design folder `DIR`. It writes the hand-written files under `DIR/PRODUCT` with the example's names changed to the product's, writes the generated files, and makes `DIR/unbuilt.toml` or adds the product at the end of the one that is there. It never overwrites, and it writes nothing when it refuses. |
+| `unbuilt init DIR PRODUCT [--prefix PREFIX] [--title TEXT]` | Starts a product from the example, in the design folder `DIR`. It writes the hand-written files under `DIR/PRODUCT` with the example's names changed to the product's, writes the generated files, and makes `DIR/unbuilt.toml` or adds the product at the end of the one that is there. `--title` names the product in the pages, for a name that is not its folder name with a capital, such as `ACME Web`. It never overwrites, and it writes nothing when it refuses. |
 | `unbuilt generate DIR [--check]` | Reads `DIR/unbuilt.toml` and writes everything for every product it names: the CSS and the token pages from the token source, the header of every page, the three files of the tool, and the copies. With `--check` it writes nothing and exits with 1 when a file is stale. |
-| `unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--check]` | The low-level form, for one token source and the files you name. See [the command line](docs/tokens.md#the-command-line). |
+| `unbuilt generate SOURCE --write EMITTER=PATH... [--chrome DIR...] [--title TEXT] [--check]` | The low-level form, for one token source and the files you name. See [the command line](docs/tokens.md#the-command-line). |
 | `unbuilt check DIR` | Prints each page or stylesheet that breaks a rule, and exits with 1 when there is one. |
 | `unbuilt serve DIR [PORT] [--no-reload]` | Serves the design folder on 127.0.0.1, port 8765 by default, saves the comments of the boards, and shows a change to a file in the pages that are open. `--no-reload` serves each file as it is. |
 | `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints the open comments of every board, with the files and the place each one points at. |
@@ -82,7 +82,7 @@ Before you work in the design folder, run `unbuilt guide` and follow it.
 ## Documentation
 
 - [The tutorial](docs/tutorial.md) starts a design and draws a component, a screen and a board, one step at a time.
-- [The design folder](docs/design-folder.md) describes the layout, `unbuilt.toml` with its release and its copies, the class names, and what a product provides.
+- [The design folder](docs/design-folder.md) describes the layout, `unbuilt.toml` with its release, its title and its copies, the class names, and what a product provides.
 - [The token source](docs/tokens.md) describes the format, what the reader refuses, the command line of `generate`, and what each emitter writes.
 - [The check](docs/check.md) lists each rule, its problem lines, and the exit codes.
 - [Screens and boards](docs/boards.md) describes the markup of a board, the theme pins, and what `board.js` adds.

@@ -16,6 +16,8 @@ You need unbuilt [installed](../README.md#install) and a git repository for your
 
 	It writes `design/acme/` from the example, with `acme` where the example says `almanac`, `Acme` where it says `Almanac`, and `ac-` where its classes start with `al-`. It then writes the generated files, as `unbuilt generate design` does, and `design/unbuilt.toml`. It prints a line for each file it wrote.
 
+	The pages show the product as its name with a capital, `Acme`. For another name, such as `ACME Web`, add `--title "ACME Web"`. It goes in the pages and in `design/unbuilt.toml` as the key `title`, and the header of every page shows it from then on. See [the title](design-folder.md#the-title).
+
 	The class prefix is the first two letters of the name and a dash. Give another with `--prefix`, as in `--prefix web-`. A prefix is words of lower-case letters and digits that each end with a dash. `unbuilt init` refuses one that starts a class of the tool, such as `site-` or `text-`. See [class names](design-folder.md#class-names).
 
 	`unbuilt init` never overwrites. When `design/acme` is there, or `design/unbuilt.toml` names `acme` already, it stops and writes nothing.

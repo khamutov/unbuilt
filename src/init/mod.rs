@@ -10,6 +10,10 @@
 //! refuses with nothing written. `apply` writes. The product's folder is new, so no file is ever
 //! overwritten, and the settings file is the last write, so that a run that stops earlier has not
 //! changed a file that was there.
+//!
+//! A product may have a title, which its pages show in place of its name with a capital. `init`
+//! writes it as the key `title` of the product's table, and in the pages where the example says
+//! `Almanac`.
 
 pub mod example;
 pub mod prefix;
@@ -19,8 +23,9 @@ use crate::folder;
 use crate::generate::{self, Outcome, Planned, Request};
 use crate::names::ProductName;
 use crate::settings::{self, Fault, ProductSettings, Settings, SettingsError};
+use crate::title::Title;
 use prefix::Prefix;
-use rename::Renaming;
+use rename::{Renaming, string_body};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
@@ -29,6 +34,53 @@ use std::path::{Path, PathBuf};
 
 /// The release that `unbuilt.toml` names when `init` makes it, and that an existing file may name.
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+/// What `init` starts: the product, what the classes of its stylesheets start with, and the title
+/// that its pages show, if it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Start {
+    pub product: ProductName,
+    pub prefix: Prefix,
+    pub title: Option<Title>,
+}
+
+impl Start {
+    /// The entry that the settings file gives the product.
+    fn settings(&self) -> ProductSettings {
+        ProductSettings {
+            prefix: self.prefix.to_string(),
+            title: self.title.clone(),
+            copies: BTreeMap::new(),
+        }
+    }
+
+    /// The lines of the product's table that follow its name: the prefix, and the title when it
+    /// has one, written as a basic string.
+    fn keys(&self) -> String {
+        let mut keys = format!("prefix = \"{}\"\n", self.prefix);
+        if let Some(title) = &self.title {
+            keys.push_str(&format!("title = \"{}\"\n", string_body(title.as_str())));
+        }
+        keys
+    }
+
+    /// The table that names the product in `unbuilt.toml`.
+    fn table(&self) -> String {
+        format!("[product.{}]\n{}", self.product, self.keys())
+    }
+
+    /// The keys of the table as words, for a person who adds it by hand.
+    fn keys_in_words(&self) -> String {
+        match &self.title {
+            None => format!("the key prefix = \"{}\"", self.prefix),
+            Some(title) => format!(
+                "the keys prefix = \"{}\" and title = \"{}\"",
+                self.prefix,
+                string_body(title.as_str())
+            ),
+        }
+    }
+}
 
 /// What `init` will write, decided from the disk. Nothing is written yet.
 #[derive(Debug)]
@@ -69,8 +121,7 @@ pub enum Refused {
     /// A table at the end of `unbuilt.toml` would not be read as the product's.
     NotAppendable {
         file: PathBuf,
-        product: ProductName,
-        prefix: Prefix,
+        start: Start,
         why: String,
     },
 }
@@ -98,17 +149,13 @@ impl fmt::Display for Refused {
                  with one prefix could define one class twice. Give another with --prefix",
                 file.display()
             ),
-            Refused::NotAppendable {
-                file,
-                product,
-                prefix,
-                why,
-            } => write!(
+            Refused::NotAppendable { file, start, why } => write!(
                 f,
                 "`unbuilt init` cannot add [product.{product}] at the end of {}, so it leaves the \
-                 file as it is ({why}). Add the table by hand: [product.{product}] with the key \
-                 prefix = \"{prefix}\"",
-                file.display()
+                 file as it is ({why}). Add the table by hand: [product.{product}] with {keys}",
+                file.display(),
+                product = start.product,
+                keys = start.keys_in_words()
             ),
         }
     }
@@ -124,27 +171,27 @@ pub struct Interrupted {
     pub failure: generate::Failure,
 }
 
-/// Reads the disk and decides what `init` writes for `product` in the design folder `dir`, or why
+/// Reads the disk and decides what `init` writes for `start` in the design folder `dir`, or why
 /// it writes nothing.
-pub fn plan(dir: &Path, product: &ProductName, prefix: &Prefix) -> Result<Plan, Refused> {
+pub fn plan(dir: &Path, start: &Start) -> Result<Plan, Refused> {
     if fs::metadata(dir).is_ok_and(|meta| !meta.is_dir()) {
         return Err(Refused::NotAFolder(dir.to_path_buf()));
     }
     let base = folder::base(dir);
-    let product_folder = base.join(product.as_str());
+    let product_folder = base.join(start.product.as_str());
     if fs::symlink_metadata(&product_folder).is_ok() {
         return Err(Refused::Exists(product_folder));
     }
-    let settings = settings_edit(dir, &base, product, prefix)?;
-    let renaming = Renaming::new(product, prefix);
+    let settings = settings_edit(dir, &base, start)?;
+    let renaming = Renaming::new(&start.product, &start.prefix, start.title.as_ref());
     let files = example::FILES
         .iter()
         .map(|file| Planned {
             path: product_folder.join(renaming.apply(file.path)),
-            bytes: renaming.apply(file.text).into_bytes(),
+            bytes: renaming.apply_to_file(file.path, file.text).into_bytes(),
         })
         .collect();
-    let request = folder::request(&base, product, &new_product(prefix));
+    let request = folder::request(&base, &start.product, &start.settings());
     Ok(Plan {
         files,
         request,
@@ -152,26 +199,14 @@ pub fn plan(dir: &Path, product: &ProductName, prefix: &Prefix) -> Result<Plan, 
     })
 }
 
-fn new_product(prefix: &Prefix) -> ProductSettings {
-    ProductSettings {
-        prefix: prefix.to_string(),
-        copies: BTreeMap::new(),
-    }
-}
-
-/// The table that names the product in `unbuilt.toml`.
-fn table(product: &ProductName, prefix: &Prefix) -> String {
-    format!("[product.{product}]\nprefix = \"{prefix}\"\n")
-}
-
 /// A new `unbuilt.toml`. It names this release, so that every contributor runs the one that drew
 /// the folder, and it forbids nothing yet, because the path of the app is not known here.
-fn starting_file(product: &ProductName, prefix: &Prefix) -> String {
+fn starting_file(start: &Start) -> String {
     format!(
         "unbuilt = \"{RELEASE}\"\n\
          # Text that no page or stylesheet may hold, such as the path of the app.\n\
          forbid = []\n\n{}",
-        table(product, prefix)
+        start.table()
     )
 }
 
@@ -186,19 +221,14 @@ fn addition(existing: &str, table: &str) -> String {
     format!("{}{table}", "\n".repeat(gap))
 }
 
-fn settings_edit(
-    dir: &Path,
-    base: &Path,
-    product: &ProductName,
-    prefix: &Prefix,
-) -> Result<Edit, Refused> {
+fn settings_edit(dir: &Path, base: &Path, start: &Start) -> Result<Edit, Refused> {
     let path = base.join(settings::FILE);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Edit::Create {
                 path,
-                text: starting_file(product, prefix),
+                text: starting_file(start),
             });
         }
         Err(error) => {
@@ -209,25 +239,27 @@ fn settings_edit(
     let file = dir.join(settings::FILE);
     let mut wanted = Settings::parse_for(&text, RELEASE)
         .map_err(|fault| Refused::Settings(SettingsError::of(dir, fault)))?;
-    if wanted.products.contains_key(product.as_str()) {
+    if wanted.products.contains_key(start.product.as_str()) {
         return Err(Refused::HasProduct {
             file,
-            product: product.clone(),
+            product: start.product.clone(),
         });
     }
     let taken = wanted
         .products
         .iter()
-        .find(|(_, other)| other.prefix == prefix.as_str());
+        .find(|(_, other)| other.prefix == start.prefix.as_str());
     if let Some((by, _)) = taken {
         return Err(Refused::PrefixTaken {
             file,
-            prefix: prefix.clone(),
+            prefix: start.prefix.clone(),
             by: by.clone(),
         });
     }
-    wanted.products.insert(product.clone(), new_product(prefix));
-    let added = addition(&text, &table(product, prefix));
+    wanted
+        .products
+        .insert(start.product.clone(), start.settings());
+    let added = addition(&text, &start.table());
     let why = match Settings::parse(&format!("{text}{added}")) {
         Ok(after) if after == wanted => {
             return Ok(Edit::Append { path, text: added });
@@ -237,8 +269,7 @@ fn settings_edit(
     };
     Err(Refused::NotAppendable {
         file,
-        product: product.clone(),
-        prefix: prefix.clone(),
+        start: start.clone(),
         why,
     })
 }
@@ -326,8 +357,27 @@ mod tests {
         Prefix::parse(text).unwrap()
     }
 
+    fn title(text: &str) -> Title {
+        Title::parse(text).unwrap()
+    }
+
+    fn start(name: &str, pre: &str) -> Start {
+        Start {
+            product: product(name),
+            prefix: prefix(pre),
+            title: None,
+        }
+    }
+
+    fn titled(name: &str, pre: &str, text: &str) -> Start {
+        Start {
+            title: Some(title(text)),
+            ..start(name, pre)
+        }
+    }
+
     fn plan_in(dir: &Path, name: &str, pre: &str) -> Result<Plan, Refused> {
-        plan(dir, &product(name), &prefix(pre))
+        plan(dir, &start(name, pre))
     }
 
     #[test]
@@ -354,7 +404,7 @@ mod tests {
 
     #[test]
     fn a_new_settings_file_names_this_release_forbids_nothing_and_names_the_product() {
-        let text = starting_file(&product("acme"), &prefix("ac-"));
+        let text = starting_file(&start("acme", "ac-"));
         let settings = Settings::parse_for(&text, RELEASE).unwrap();
         assert_eq!(
             settings.unbuilt.map(|r| r.to_string()).as_deref(),
@@ -362,7 +412,8 @@ mod tests {
         );
         assert!(settings.forbid.is_empty());
         assert_eq!(settings.products.len(), 1);
-        assert_eq!(settings.products["acme"], new_product(&prefix("ac-")));
+        assert_eq!(settings.products["acme"], start("acme", "ac-").settings());
+        assert_eq!(settings.products["acme"].title, None);
         assert_eq!(
             text,
             format!(
@@ -371,6 +422,99 @@ mod tests {
                  forbid = []\n\n[product.acme]\nprefix = \"ac-\"\n"
             )
         );
+    }
+
+    #[test]
+    fn a_title_is_a_key_of_the_table_after_the_prefix_and_none_is_written_without_one() {
+        assert_eq!(
+            titled("acme-web", "aw-", "ACME Web").table(),
+            "[product.acme-web]\nprefix = \"aw-\"\ntitle = \"ACME Web\"\n"
+        );
+        assert_eq!(
+            start("acme-web", "aw-").table(),
+            "[product.acme-web]\nprefix = \"aw-\"\n"
+        );
+        assert!(!starting_file(&start("acme", "ac-")).contains("title"));
+        assert!(
+            starting_file(&titled("acme", "ac-", "ACME"))
+                .ends_with("prefix = \"ac-\"\ntitle = \"ACME\"\n")
+        );
+    }
+
+    #[test]
+    fn a_title_is_written_so_that_the_settings_read_it_back_whatever_it_holds() {
+        for text in [
+            "ACME Web",
+            "say \"hi\"",
+            "back\\slash",
+            "\\u0041 \\n \\\"",
+            "Cats & Dogs <3",
+            "it's # not a comment",
+            "k = [x]",
+            "é ☕ 日本語",
+        ] {
+            let start = titled("acme", "ac-", text);
+            let read = Settings::parse(&start.table()).unwrap();
+            assert_eq!(read.products["acme"].title, Some(title(text)), "{text}");
+            assert_eq!(read.products["acme"], start.settings(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_table_with_a_title_is_added_at_the_end_with_the_file_before_it_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let before =
+            "# mine\nforbid = [\"../app\"]\n\n[product.p]\nprefix = \"p-\"\ntitle = \"P\"\n";
+        fs::write(dir.path().join(settings::FILE), before).unwrap();
+        let plan = plan(dir.path(), &titled("acme-web", "aw-", "ACME \"Web\"")).unwrap();
+        let Edit::Append { text, .. } = &plan.settings else {
+            panic!("{:?}", plan.settings);
+        };
+        assert_eq!(
+            text,
+            "\n[product.acme-web]\nprefix = \"aw-\"\ntitle = \"ACME \\\"Web\\\"\"\n"
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_take_a_titled_table_is_refused_with_both_keys_to_write() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(settings::FILE),
+            "product = { p = { prefix = \"p-\" } }\n",
+        )
+        .unwrap();
+        let refused = plan(dir.path(), &titled("acme", "ac-", "ACME \"X\"")).unwrap_err();
+        assert!(
+            matches!(refused, Refused::NotAppendable { .. }),
+            "{refused}"
+        );
+        assert!(
+            refused.to_string().ends_with(
+                "[product.acme] with the keys prefix = \"ac-\" and title = \"ACME \\\"X\\\"\""
+            ),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn the_pages_of_a_titled_product_say_the_title_where_the_example_says_almanac() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan = plan(&dir.path().join("d"), &titled("acme-web", "aw-", "A & B")).unwrap();
+        let page = |path: &str| {
+            let file = plan
+                .files
+                .iter()
+                .find(|file| file.path.ends_with(path))
+                .unwrap();
+            String::from_utf8(file.bytes.clone()).unwrap()
+        };
+        let index = page("acme-web/index.html");
+        assert!(index.contains("<title>A &amp; B design</title>"), "{index}");
+        assert!(index.contains("<h1 class=\"ub-text-title-l\">A &amp; B design</h1>"));
+        assert!(!index.contains("Acme-web"));
+        let tokens = page("acme-web/acme-web.tokens.json");
+        assert!(tokens.contains("The design tokens of A & B, the example"));
     }
 
     #[test]

@@ -18,6 +18,8 @@ The first key is optional. It names the release that draws the folder. `unbuilt 
 
 To start another product in the folder, run `unbuilt init . NAME`, with `--prefix` for a class prefix other than the first two letters of the name and a dash. It writes the example's pages under the new name, writes the generated files, and adds the product to `unbuilt.toml`. It never overwrites. The pages still draw the example's screens, so replace them.
 
+The pages show a product as its folder name with a capital, such as `Acme-web`. To show another name, such as `ACME Web`, give the product the key `title = "ACME Web"` in its table of `unbuilt.toml`, or start it with `--title`. A title is one line of at most 80 characters. Run the generate command, which rewrites the header of every page and the two token pages. It does not change the `<title>` or the `<h1>` of a page that a person wrote, and the check does not compare them with the title, so edit those by hand.
+
 A product has four layers:
 
 1. **Tokens.** `<product>/<product>.tokens.json` names every color, length, shadow and text style. `unbuilt generate` turns it into CSS.

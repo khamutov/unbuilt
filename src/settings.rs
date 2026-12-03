@@ -4,13 +4,14 @@
 //! writes.
 //!
 //! The file is parsed once, here, so a rule reads a `Settings` that holds no empty prefix, no
-//! empty name and no product whose name is not a folder name, and a key that this module does not
-//! read is refused and not dropped. A file that names another release than the running one is
-//! refused before anything else in it is read.
+//! empty name, no product whose name is not a folder name and no title that is not one line of
+//! text, and a key that this module does not read is refused and not dropped. A file that names
+//! another release than the running one is refused before anything else in it is read.
 
 use crate::generate::Emitter;
 use crate::names::ProductName;
 use crate::release::Release;
+use crate::title::{Title, TitleError};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -43,18 +44,55 @@ struct File {
     #[serde(default)]
     forbid: Vec<String>,
     #[serde(default, rename = "product")]
-    products: BTreeMap<String, ProductSettings>,
+    products: BTreeMap<String, RawProduct>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductSettings {
     /// What the name of every class that a stylesheet of the product defines starts with.
     pub prefix: String,
+    /// The name that the pages of the product show, when it is not the folder name with a
+    /// capital. With none, the pages show that.
+    pub title: Option<Title>,
     /// The files that `generate` writes in addition to the product's own, by the emitter that
     /// makes each. An app keeps its copy of `tokens.css` here, for one.
-    #[serde(default)]
     pub copies: BTreeMap<Emitter, Vec<CopyPath>>,
+}
+
+/// A product's table as TOML reads it. The title is kept as the TOML value, so that a title that
+/// is not text is refused with the name of the product, as the other faults are.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProduct {
+    prefix: String,
+    title: Option<toml::Value>,
+    #[serde(default)]
+    copies: BTreeMap<Emitter, Vec<CopyPath>>,
+}
+
+impl RawProduct {
+    fn settle(self, product: &ProductName) -> Result<ProductSettings, Fault> {
+        let title = self
+            .title
+            .map(read_title)
+            .transpose()
+            .map_err(|fault| Fault::Title {
+                product: product.to_string(),
+                fault,
+            })?;
+        Ok(ProductSettings {
+            prefix: self.prefix,
+            title,
+            copies: self.copies,
+        })
+    }
+}
+
+fn read_title(value: toml::Value) -> Result<Title, TitleFault> {
+    match value {
+        toml::Value::String(text) => Title::parse(&text).map_err(TitleFault::Refused),
+        other => Err(TitleFault::NotText(other.type_str())),
+    }
 }
 
 /// The path of a copy: not empty, and relative to the design folder.
@@ -110,7 +148,7 @@ impl Settings {
         if file.forbid.iter().any(String::is_empty) {
             return Err(Fault::EmptyName);
         }
-        let products = file
+        let named = file
             .products
             .into_iter()
             .map(|(name, product)| match ProductName::parse(&name) {
@@ -118,12 +156,16 @@ impl Settings {
                 Err(_) => Err(Fault::ProductName(name)),
             })
             .collect::<Result<BTreeMap<_, _>, _>>()?;
-        if let Some(product) = products
+        if let Some(product) = named
             .iter()
             .find_map(|(product, one)| one.prefix.is_empty().then_some(product))
         {
             return Err(Fault::EmptyPrefix(product.to_string()));
         }
+        let products = named
+            .into_iter()
+            .map(|(name, product)| product.settle(&name).map(|settled| (name, settled)))
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
         Ok(Settings {
             unbuilt: file.unbuilt,
             forbid: file.forbid,
@@ -173,6 +215,31 @@ pub enum Fault {
     NoProducts,
     /// A product whose name is not a folder name that this design uses.
     ProductName(String),
+    /// The product whose title is not one line of text.
+    Title {
+        product: String,
+        fault: TitleFault,
+    },
+}
+
+/// What is wrong with the value of a product's `title`.
+#[derive(Debug)]
+pub enum TitleFault {
+    /// The value is not a string. It holds the name of its TOML type.
+    NotText(&'static str),
+    /// The value is a string that is no title.
+    Refused(TitleError),
+}
+
+impl fmt::Display for TitleFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TitleFault::NotText(kind) => {
+                write!(f, "a title is text, and this one is a TOML {kind}")
+            }
+            TitleFault::Refused(error) => error.fmt(f),
+        }
+    }
 }
 
 /// Why the settings of a folder are refused, in plain words that name the file.
@@ -226,6 +293,10 @@ impl fmt::Display for SettingsError {
             Fault::ProductName(product) => write!(
                 f,
                 "{file} has [product.{product}], and {product} is not a folder name that this design uses, which is lower-case letters, digits and dashes"
+            ),
+            Fault::Title { product, fault } => write!(
+                f,
+                "{file} gives the product {product} a title that cannot be used, because {fault}"
             ),
         }
     }
@@ -349,6 +420,119 @@ mod tests {
         assert!(matches!(&no_entry, Fault::NoEntry(product) if product == "q"));
         let no_folder = settings.agree_with(&[]).unwrap_err();
         assert!(matches!(&no_folder, Fault::NoFolder(product) if product == "p"));
+    }
+
+    fn title_of(text: &str) -> Option<String> {
+        let settings = Settings::parse(text).unwrap();
+        settings.products["p"]
+            .title
+            .as_ref()
+            .map(|title| title.as_str().to_owned())
+    }
+
+    #[test]
+    fn a_product_has_no_title_unless_the_file_gives_one() {
+        assert_eq!(title_of(FULL), None);
+        assert_eq!(
+            title_of("[product.p]\nprefix = \"p-\"\ntitle = \"ACME Web\"\n"),
+            Some("ACME Web".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_title_is_read_as_text_with_its_spaces_cut_and_its_escapes_and_markup_kept() {
+        for (value, title) in [
+            ("\"  ACME Web \"", "ACME Web"),
+            ("'ACME \"Web\" \\ 2'", "ACME \"Web\" \\ 2"),
+            ("\"A \\\"B\\\" \\\\ C\"", "A \"B\" \\ C"),
+            ("\"Cats & <Dogs>\"", "Cats & <Dogs>"),
+            ("\"\\u00e9\"", "é"),
+            ("\"\"\"\nACME Web\n\"\"\"", "ACME Web"),
+        ] {
+            let text = format!("[product.p]\nprefix = \"p-\"\ntitle = {value}\n");
+            assert_eq!(title_of(&text), Some(title.to_owned()), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_title_that_is_no_title_is_refused_and_the_message_names_the_product_and_the_key() {
+        let long = "x".repeat(81);
+        for (value, why) in [
+            (
+                "\"\"".to_owned(),
+                "a title is the name that the pages show, and this one is empty or only spaces",
+            ),
+            (
+                "\"   \"".to_owned(),
+                "a title is the name that the pages show, and this one is empty or only spaces",
+            ),
+            (
+                "\"A\\nB\"".to_owned(),
+                "a title is one line of text, and this one has a line break or another control character",
+            ),
+            (
+                "\"\"\"\nA\nB\"\"\"".to_owned(),
+                "a title is one line of text, and this one has a line break or another control character",
+            ),
+            (
+                "\"A\\tB\"".to_owned(),
+                "a title is one line of text, and this one has a line break or another control character",
+            ),
+            (
+                format!("\"{long}\""),
+                "a title is at most 80 characters, and this one has 81",
+            ),
+            (
+                "3".to_owned(),
+                "a title is text, and this one is a TOML integer",
+            ),
+            (
+                "1.5".to_owned(),
+                "a title is text, and this one is a TOML float",
+            ),
+            (
+                "true".to_owned(),
+                "a title is text, and this one is a TOML boolean",
+            ),
+            (
+                "[\"ACME\"]".to_owned(),
+                "a title is text, and this one is a TOML array",
+            ),
+            (
+                "{ a = 1 }".to_owned(),
+                "a title is text, and this one is a TOML table",
+            ),
+            (
+                "1979-05-27".to_owned(),
+                "a title is text, and this one is a TOML datetime",
+            ),
+        ] {
+            let text = format!("[product.p]\nprefix = \"p-\"\ntitle = {value}\n");
+            assert_eq!(
+                refused(&text),
+                format!(
+                    "d/unbuilt.toml gives the product p a title that cannot be used, because {why}"
+                ),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_product_whose_title_is_refused_is_the_one_that_is_named() {
+        let text = "[product.p]\nprefix = \"p-\"\ntitle = \"P\"\n\n\
+                    [product.q]\nprefix = \"q-\"\ntitle = \"\"\n";
+        assert!(refused(text).starts_with("d/unbuilt.toml gives the product q a title"));
+    }
+
+    #[test]
+    fn a_key_that_is_not_read_is_still_refused_in_a_product_with_a_title() {
+        let message = refused("[product.p]\nprefix = \"p-\"\ntitle = \"P\"\ntitel = \"P\"\n");
+        assert!(message.contains("unknown field `titel`"), "{message}");
+        assert!(
+            message.contains("`title`"),
+            "the fields it reads are listed: {message}"
+        );
     }
 
     fn copies_of(text: &str) -> BTreeMap<Emitter, Vec<String>> {

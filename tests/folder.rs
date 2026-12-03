@@ -94,22 +94,29 @@ impl Repository {
     /// The long form for one product, as a project spelled it before the folder form: its source,
     /// the four files beside it, and the folder of the product for the pages.
     fn long_form(&self, product: &str) -> Ran {
+        self.long_form_with(product, &[])
+    }
+
+    /// The long form for one product, with `extra` after its arguments.
+    fn long_form_with(&self, product: &str, extra: &[&str]) -> Ran {
         let folder = self.design().join(product);
         let file = |name: &str| text(&folder.join(name)).to_owned();
-        design(&[
-            "generate",
-            &file(&format!("{product}.tokens.json")),
-            "--write",
-            &format!("css={}", file("tokens.css")),
-            "--write",
-            &format!("themes={}", file("themes.css")),
-            "--write",
-            &format!("raw-page={}", file("raw.html")),
-            "--write",
-            &format!("semantic-page={}", file("semantic.html")),
-            "--chrome",
-            text(&folder),
-        ])
+        let mut args = vec![
+            "generate".to_owned(),
+            file(&format!("{product}.tokens.json")),
+            "--write".to_owned(),
+            format!("css={}", file("tokens.css")),
+            "--write".to_owned(),
+            format!("themes={}", file("themes.css")),
+            "--write".to_owned(),
+            format!("raw-page={}", file("raw.html")),
+            "--write".to_owned(),
+            format!("semantic-page={}", file("semantic.html")),
+            "--chrome".to_owned(),
+            text(&folder).to_owned(),
+        ];
+        args.extend(extra.iter().map(|word| (*word).to_owned()));
+        design(&args.iter().map(String::as_str).collect::<Vec<_>>())
     }
 }
 
@@ -451,7 +458,7 @@ fn a_product_name_that_is_not_one_folder_is_exit_2_and_no_path_is_built_from_it(
 }
 
 #[test]
-fn a_folder_with_write_or_chrome_is_a_usage_error_that_says_which_form_takes_which() {
+fn a_folder_with_write_chrome_or_title_is_a_usage_error_that_says_which_form_takes_which() {
     let repository = Repository::new(TWO);
     let before = snapshot(repository.root());
     let design_dir = repository.design();
@@ -461,6 +468,7 @@ fn a_folder_with_write_or_chrome_is_a_usage_error_that_says_which_form_takes_whi
     for extra in [
         vec!["--write", write.as_str()],
         vec!["--chrome", folder],
+        vec!["--title", "ACME Web"],
         vec!["--write", write.as_str(), "--chrome", folder, "--check"],
     ] {
         let mut args = vec!["generate", folder];
@@ -469,13 +477,15 @@ fn a_folder_with_write_or_chrome_is_a_usage_error_that_says_which_form_takes_whi
         assert_eq!(ran.code, 2, "{extra:?}: {}", ran.out);
         assert!(
             ran.err.contains(
-                "takes no --write and no --chrome, because unbuilt.toml names what it writes"
+                "takes no --write, no --chrome and no --title, because unbuilt.toml names what it \
+                 writes and holds the title"
             ),
             "{extra:?}: {}",
             ran.err
         );
         assert!(
-            ran.err.contains("go with a token source"),
+            ran.err
+                .contains("Those three options go with a token source"),
             "{extra:?}: {}",
             ran.err
         );
@@ -659,5 +669,238 @@ mod release {
     fn a_folder_that_names_no_release_is_read_by_any_release() {
         let repository = Repository::new(TWO);
         assert_eq!(repository.generate(&[]).code, 0);
+    }
+}
+
+mod title {
+    use super::*;
+
+    /// A title that holds what a page escapes.
+    const MARKUP: &str = "A & <B>";
+    /// The same title as the text of a page.
+    const IN_A_PAGE: &str = "A &amp; &lt;B&gt;";
+    const EMPTY: &str =
+        "a title is the name that the pages show, and this one is empty or only spaces";
+    const NOT_ONE_LINE: &str =
+        "a title is one line of text, and this one has a line break or another control character";
+
+    /// A repository whose product `p` has the title `title`, as the text of a TOML string.
+    fn titled(title: &str) -> Repository {
+        Repository::new(&format!(
+            "[product.p]\nprefix = \"p-\"\ntitle = {title}\n\n[product.q]\nprefix = \"q-\"\n"
+        ))
+    }
+
+    /// What a run of `generate DIR` wrote under `design/`, without `unbuilt.toml`, as text.
+    fn written(repository: &Repository) -> BTreeMap<String, String> {
+        snapshot(&repository.design())
+            .into_iter()
+            .filter(|(name, _)| name != "unbuilt.toml")
+            .map(|(name, bytes)| (name, String::from_utf8(bytes).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn a_title_replaces_the_name_in_every_header_and_both_token_pages_and_changes_nothing_else() {
+        let plain = Repository::new(TWO);
+        let named = titled(&format!("\"{MARKUP}\""));
+        assert_eq!(plain.generate(&[]).code, 0);
+        let ran = named.generate(&[]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        let (before, after) = (written(&plain), written(&named));
+        assert_eq!(
+            before.keys().collect::<Vec<_>>(),
+            after.keys().collect::<Vec<_>>()
+        );
+        let mut changed = Vec::new();
+        for (name, old) in &before {
+            let expected = if name.starts_with("p/") {
+                old.replace("P design", &format!("{IN_A_PAGE} design"))
+            } else {
+                old.clone()
+            };
+            assert_eq!(after[name], expected, "{name}");
+            if after[name] != *old {
+                changed.push(name.as_str());
+            }
+        }
+        assert_eq!(
+            changed,
+            [
+                "p/components/a.html",
+                "p/index.html",
+                "p/raw.html",
+                "p/semantic.html"
+            ]
+        );
+        let header = format!(
+            "<a class=\"site-title ub-text-title-s\" href=\"index.html\">{IN_A_PAGE} design</a>"
+        );
+        assert!(after["p/index.html"].contains(&header));
+        assert!(
+            after["p/raw.html"]
+                .contains(&format!("<title>Raw tokens - {IN_A_PAGE} design</title>"))
+        );
+        assert!(after["p/semantic.html"].contains(&format!(
+            "<title>Semantic tokens - {IN_A_PAGE} design</title>"
+        )));
+        for (name, text) in &after {
+            assert!(!text.contains("<B>"), "{name} holds the title unescaped");
+            assert!(
+                !text.contains("P design") || name.starts_with("q/"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_title_that_says_the_name_the_folder_gives_writes_what_no_title_writes() {
+        let plain = Repository::new(TWO);
+        let named = titled("\"P\"");
+        assert_eq!(plain.generate(&[]).code, 0);
+        assert_eq!(named.generate(&[]).code, 0);
+        assert_eq!(written(&named), written(&plain));
+    }
+
+    #[test]
+    fn a_title_is_trimmed_and_the_pages_say_it_trimmed() {
+        let plain = titled("\"X\"");
+        let spaced = titled("\"  X \"");
+        assert_eq!(plain.generate(&[]).code, 0);
+        assert_eq!(spaced.generate(&[]).code, 0);
+        assert_eq!(written(&spaced), written(&plain));
+    }
+
+    #[test]
+    fn the_long_form_with_a_title_writes_what_the_folder_form_writes_for_a_titled_product() {
+        let folder = titled(&format!("\"{MARKUP}\""));
+        let long = titled(&format!("\"{MARKUP}\""));
+        assert_eq!(folder.generate(&[]).code, 0);
+        let ran = long.long_form_with("p", &["--title", MARKUP]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        assert_eq!(long.long_form("q").code, 0);
+        assert_eq!(snapshot(&folder.design()), snapshot(&long.design()));
+        assert!(folder.read("design/p/index.html").contains(IN_A_PAGE));
+    }
+
+    #[test]
+    fn the_long_form_checks_the_title_it_is_given_and_finds_a_header_that_has_another() {
+        let repository = titled(&format!("\"{MARKUP}\""));
+        assert_eq!(repository.generate(&[]).code, 0);
+        let ran = repository.long_form_with("p", &["--title", MARKUP, "--check"]);
+        assert_eq!(ran.code, 0, "{}{}", ran.out, ran.err);
+        assert!(reported(&ran.out, "STALE").is_empty(), "{}", ran.out);
+
+        let ran = repository.long_form_with("p", &["--check"]);
+        assert_eq!(ran.code, 1, "{}{}", ran.out, ran.err);
+        let mut stale = reported(&ran.out, "STALE");
+        stale.sort();
+        let stale: Vec<&str> = stale
+            .iter()
+            .map(|path| path.rsplit("design/p/").next().unwrap())
+            .collect();
+        assert_eq!(
+            stale,
+            [
+                "components/a.html",
+                "index.html",
+                "raw.html",
+                "semantic.html"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_title_that_is_no_title_is_exit_2_for_both_commands_and_nothing_is_written() {
+        let long = "x".repeat(81);
+        let cases = [
+            ("\"\"".to_owned(), EMPTY),
+            ("\"   \"".to_owned(), EMPTY),
+            ("\"A\\nB\"".to_owned(), NOT_ONE_LINE),
+            ("\"\"\"\nA\nB\"\"\"".to_owned(), NOT_ONE_LINE),
+            (
+                format!("\"{long}\""),
+                "a title is at most 80 characters, and this one has 81",
+            ),
+            (
+                "3".to_owned(),
+                "a title is text, and this one is a TOML integer",
+            ),
+        ];
+        for (value, why) in cases {
+            let repository = Repository::new(&format!(
+                "[product.p]\nprefix = \"p-\"\n\n[product.q]\nprefix = \"q-\"\ntitle = {value}\n"
+            ));
+            let before = snapshot(repository.root());
+            let file = repository.design().join("unbuilt.toml");
+            let message = format!(
+                "error: {} gives the product q a title that cannot be used, because {why}\n",
+                file.display()
+            );
+            let folder = text(&repository.design()).to_owned();
+            for args in [
+                vec!["generate", &folder],
+                vec!["generate", &folder, "--check"],
+                vec!["check", &folder],
+            ] {
+                let ran = design(&args);
+                assert_eq!(ran.code, 2, "{value} {args:?}: {}", ran.out);
+                assert_eq!(ran.out, "", "{value} {args:?}");
+                assert_eq!(ran.err, message, "{value} {args:?}");
+                assert_eq!(snapshot(repository.root()), before, "{value} {args:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_title_in_the_long_form_that_is_no_title_is_a_usage_error_and_nothing_is_written() {
+        let long = "x".repeat(81);
+        let cases = [
+            ("", EMPTY),
+            ("   ", EMPTY),
+            ("A\nB", NOT_ONE_LINE),
+            (
+                long.as_str(),
+                "a title is at most 80 characters, and this one has 81",
+            ),
+        ];
+        for (value, why) in cases {
+            let repository = Repository::new(TWO);
+            let before = snapshot(repository.root());
+            let ran = repository.long_form_with("p", &["--title", value]);
+            assert_eq!(ran.code, 2, "{value:?}: {}", ran.out);
+            assert_eq!(ran.out, "");
+            assert!(ran.err.contains("invalid value"), "{value:?}: {}", ran.err);
+            assert!(ran.err.contains("--title <TEXT>"), "{value:?}: {}", ran.err);
+            assert!(ran.err.contains(why), "{value:?}: {}", ran.err);
+            assert_eq!(snapshot(repository.root()), before, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn a_title_alone_with_a_token_source_has_nothing_to_write_and_says_so() {
+        let repository = Repository::new(TWO);
+        let before = snapshot(repository.root());
+        let source = repository.path("design/p/p.tokens.json");
+        let ran = design(&["generate", text(&source), "--title", "X"]);
+        assert_eq!(ran.code, 2, "{}", ran.out);
+        assert!(
+            ran.err
+                .contains("takes --write EMITTER=PATH or --chrome DIR"),
+            "{}",
+            ran.err
+        );
+        assert_eq!(snapshot(repository.root()), before);
+    }
+
+    #[test]
+    fn a_key_that_is_not_read_is_still_refused_beside_a_title() {
+        let repository =
+            Repository::new("[product.p]\nprefix = \"p-\"\ntitle = \"P\"\nsubtitle = \"x\"\n");
+        let before = snapshot(repository.root());
+        let ran = repository.generate(&[]);
+        assert_eq!(ran.code, 2, "{}", ran.out);
+        assert!(ran.err.contains("unknown field `subtitle`"), "{}", ran.err);
+        assert_eq!(snapshot(repository.root()), before);
     }
 }
