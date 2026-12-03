@@ -131,7 +131,7 @@ The script makes `.board` a window and `.board-canvas` one surface in it, which 
 | `C` | Turns comment mode on or off. See [review comments](comments.md#what-a-board-shows). |
 | `Esc` | Closes the list of boards if it is open. Otherwise it drops an open comment form. If there is none, it leaves comment mode. If comment mode is off, it closes the open comment. |
 
-A press moves nothing until the pointer has moved 4 pixels, so a click is still a click. No key acts while Ctrl, Cmd or Alt is held, or while a text field has the focus. An arrow key on a focused radio button moves the radio button.
+A press moves nothing until the pointer has moved 4 pixels, so a click is still a click. No key acts while Ctrl, Cmd or Alt is held, or while a text field has the focus. A key that the focused control acts on does what the browser does with it. Space presses a focused button, checks a focused radio button or check box, and starts no pan. An arrow key on a focused radio button or slider moves it.
 
 ### The list of screens
 

@@ -356,8 +356,16 @@
     true,
   );
 
-  // The keys. None acts with Ctrl, Cmd or Alt held, which the browser keeps, or while a text field has the focus.
-  // Space is held and not pressed once: it has to keep the page from scrolling and a focused button from pressing.
+  // The keys. None acts with Ctrl, Cmd or Alt held, which the browser keeps. Space is held and not pressed once, and on the board it keeps the
+  // page from scrolling. A key that the focused element acts on is left to the element, as the browser has it: a text field takes every key,
+  // Space presses a button, checks a radio or a box and opens or closes a summary, and the arrows move a radio or a slider. A link does nothing
+  // with Space but scroll the page, so there the board keeps it.
+  const OWN = [
+    [TYPING, () => true],
+    ["button, input, summary", (key) => key === " "],
+    ['input[type="radio"], input[type="range"]', (key) => key.startsWith("Arrow")],
+  ];
+  const owned = (e) => OWN.some(([selector, takes]) => takes(e.key) && e.target.matches?.(selector));
   const KEYS = {
     "+": () => zoomBy(STEP),
     "=": () => zoomBy(STEP),
@@ -375,12 +383,12 @@
     ArrowRight: () => step(1),
   };
   addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.(TYPING)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || owned(e)) return;
     if (e.key === " ") {
       space = true;
       cursor();
       e.preventDefault();
-    } else if (KEYS[e.key] && !(e.key.startsWith("Arrow") && e.target.matches?.('input[type="radio"]'))) {
+    } else if (KEYS[e.key]) {
       KEYS[e.key]();
       e.preventDefault();
     }
