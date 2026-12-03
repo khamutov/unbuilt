@@ -1,6 +1,6 @@
 # How-to guides
 
-Each guide runs its commands from the design folder, `design/` in your repository, unless a step says otherwise. The guides use a product named `acme` with the class prefix `ac-`. Put your own names in their place.
+Each guide runs its commands from the design folder, `design/` in your repository, unless a step says otherwise. The guides use a product named `acme` with the class prefix `ac-`. Put your own names in their place. If you have not used unbuilt before, start with [the tutorial](tutorial.md).
 
 The guides run `unbuilt generate .` after a change to a token, a page or the folder. It reads `unbuilt.toml` and writes every file that comes from the token sources, and the header of every page. Add `--check` to see the stale files without writing them. It needs no script, because the folder holds the arguments. [The command line](tokens.md#the-command-line) describes the low-level form, for a layout that this one does not fit.
 
@@ -61,7 +61,7 @@ To add a second product, run `unbuilt init design acme-web --prefix aw-`. `acme-
 1. Change the token in `acme/acme.tokens.json`. [The token source](tokens.md) says what the reader accepts.
 2. Run `unbuilt generate .`. It prints `wrote` before each file it changed. If it prints `error:`, the source is refused, and no file is written.
 3. Run `unbuilt check .`.
-4. Commit the source and the generated files together. Until you do, `unbuilt generate . --check` exits with 1 and prints `STALE` before each file that differs.
+4. Commit the source and the generated files together. A commit of the source without them fails `unbuilt generate . --check` in a fresh checkout, which exits with 1 and prints `STALE` before each file that differs.
 
 ## Keep a copy of the generated CSS in the app
 

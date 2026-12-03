@@ -51,7 +51,7 @@ unbuilt init design acme
 unbuilt serve design
 ```
 
-`unbuilt init design acme` writes a starting product, `design/acme/`, from the example, and the `design/unbuilt.toml` that names it. Its pages still draw the example's calendar screens under your product's name, and you replace them with your own. See [start a design folder](docs/how-to.md#start-a-design-folder).
+`unbuilt init design acme` writes a starting product, `design/acme/`, from the example, and the `design/unbuilt.toml` that names it. Its pages still draw the example's calendar screens under your product's name, and you replace them with your own. [The tutorial](docs/tutorial.md) goes on from here, step by step, to a component, a screen and a board of your own. [Start a design folder](docs/how-to.md#start-a-design-folder) is the short recipe.
 
 ## Commands
 
@@ -81,6 +81,7 @@ Before you work in the design folder, run `unbuilt guide` and follow it.
 
 ## Documentation
 
+- [The tutorial](docs/tutorial.md) starts a design and draws a component, a screen and a board, one step at a time.
 - [The design folder](docs/design-folder.md) describes the layout, `unbuilt.toml` with its release and its copies, the class names, and what a product provides.
 - [The token source](docs/tokens.md) describes the format, what the reader refuses, the command line of `generate`, and what each emitter writes.
 - [The check](docs/check.md) lists each rule, its problem lines, and the exit codes.
