@@ -190,11 +190,17 @@ impl Response {
             ..Response::error(405, "this method is not allowed here")
         }
     }
+
+    /// An answer that sends nothing and is no error.
+    pub fn no_content() -> Response {
+        Response::bytes(204, "", Vec::new())
+    }
 }
 
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        204 => "No Content",
         301 => "Moved Permanently",
         400 => "Bad Request",
         403 => "Forbidden",
@@ -210,7 +216,8 @@ fn reason(status: u16) -> &'static str {
 }
 
 /// Writes the answer, then closes the connection's meaning with `Connection: close`. A HEAD answer
-/// has the headers of the body it would have had, and not the body.
+/// has the headers of the body it would have had, and not the body. A 204 has no body, so it has
+/// no type and no length either.
 pub fn write_response(
     out: &mut impl Write,
     response: &Response,
@@ -218,12 +225,19 @@ pub fn write_response(
 ) -> io::Result<()> {
     let clean = |value: &str| value.replace(['\r', '\n'], "");
     let mut head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {}\r\n",
         response.status,
-        reason(response.status),
-        response.content_type,
-        response.body.len(),
+        reason(response.status)
+    );
+    if response.status != 204 {
+        head.push_str(&format!(
+            "Content-Type: {}\r\nContent-Length: {}\r\n",
+            response.content_type,
+            response.body.len()
+        ));
+    }
+    head.push_str(
+        "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n",
     );
     if let Some(location) = &response.location {
         head.push_str(&format!("Location: {}\r\n", clean(location)));

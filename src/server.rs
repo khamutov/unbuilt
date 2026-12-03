@@ -19,7 +19,6 @@ use crate::store::{self, StoreError};
 use serde::Serialize;
 use std::io::{self, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
@@ -33,6 +32,9 @@ const HEAD_DEADLINE: Duration = Duration::from_secs(15);
 /// What is read and thrown away after an answer, so that a client which sent more than was read
 /// still gets its answer and not a reset.
 const DRAIN: u64 = 64 * 1024;
+/// The icon that a browser asks for by itself when a page links none. A folder without one gets
+/// 204 for it and not 404, so that no page of the design logs an error for a file it never named.
+const FAVICON: &str = "/favicon.ico";
 
 struct State {
     design: Design,
@@ -46,8 +48,7 @@ pub struct Server {
 
 impl Server {
     /// Binds 127.0.0.1 at `port`, or at a free one for 0.
-    pub fn bind(dir: &Path, port: u16) -> io::Result<Server> {
-        let design = Design::open(dir)?;
+    pub fn bind(design: Design, port: u16) -> io::Result<Server> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let port = listener.local_addr()?.port();
         Ok(Server {
@@ -197,7 +198,10 @@ fn route(state: &State, request: &Request, body: &mut ReadBody) -> Response {
         return comments(state, request, rest, body);
     }
     match request.method.as_str() {
-        "GET" | "HEAD" => files::respond(state.design.root(), path),
+        "GET" | "HEAD" => match files::respond(state.design.root(), path) {
+            missing if missing.status == 404 && path == FAVICON => Response::no_content(),
+            found => found,
+        },
         _ => Response::not_allowed("GET, HEAD"),
     }
 }

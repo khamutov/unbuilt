@@ -296,6 +296,31 @@ fn a_folder_that_is_not_one_and_a_command_that_is_not_understood_exit_2() {
 }
 
 #[test]
+fn serve_exits_2_for_a_folder_that_is_not_one_and_1_for_a_port_it_cannot_listen_on() {
+    let tree = tree();
+    let file = tree.put("almanac/a.txt", "x");
+    for not_one in [dir(tree.path().join("missing")), dir(&file)] {
+        let ran = design(&["serve", &not_one, "0"]);
+        assert_eq!(ran.code, 2, "{not_one}: {}", ran.err);
+        assert_eq!(ran.err, format!("error: {not_one} is not a folder\n"));
+        assert_eq!(ran.out, "");
+    }
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    let ran = design(&["serve", &dir(tree.path()), &port]);
+    assert_eq!(ran.code, 1, "{}", ran.err);
+    assert!(
+        ran.err.starts_with(&format!(
+            "error: could not serve {} on 127.0.0.1:{port} (",
+            dir(tree.path())
+        )),
+        "{}",
+        ran.err
+    );
+    assert_eq!(ran.out, "");
+}
+
+#[test]
 fn check_passes_a_good_tree_and_counts_what_it_read() {
     let tree = tree();
     let ran = design(&["comments", "check", &dir(tree.path())]);

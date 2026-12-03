@@ -70,6 +70,8 @@ A text is trimmed before it is checked. A resolve of a resolved comment, and a r
 
 Only `unbuilt serve` has the endpoint. It listens on 127.0.0.1 and serves the design folder as static files. It answers every request with `Cache-Control: no-store`, so a reload shows what is on disk.
 
+`unbuilt serve DIR` exits with 2 when `DIR` is not a folder, and with 1 when it cannot listen on the port, as when another program holds it. Otherwise it serves until you stop it.
+
 ### Reading
 
 Reading needs no endpoint. A page fetches `<product>/comments/<board>.jsonl` as a static file, with the type `application/x-ndjson`. A 404 means the board has no comments. Skip a last line that holds `deleted`.
@@ -140,6 +142,8 @@ An error answers `{"error":"<a sentence>"}`. The sentence never quotes a header 
 | 500 | The file cannot be read or written. | `the comment file could not be read or written` |
 
 A request head over 16 KiB answers 431. The server reads one request from a connection and closes it, so a second request hidden in a body is never run. It sends no `Access-Control-Allow-` header, so a page on another site cannot pass the checks of `Origin`, `Content-Type` and `X-Design-Comments`. It serves no file whose name starts with a dot and no path that leaves the folder. It writes only the comment file of the board in the address.
+
+A browser asks for `/favicon.ico` by itself. When the folder has no such file at its root, the server answers 204 with no body instead of 404, so a page logs no error for it.
 
 ## What a board shows
 

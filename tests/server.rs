@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
+use unbuilt::paths::Design;
 use unbuilt::server::{Running, Server};
 use unbuilt::stamp::Stamp;
 
@@ -172,7 +173,9 @@ impl Call {
 }
 
 fn start(tree: &Tree) -> Running {
-    Server::bind(&tree.path(), 0).unwrap().spawn()
+    Server::bind(Design::open(&tree.path()).unwrap(), 0)
+        .unwrap()
+        .spawn()
 }
 
 fn get(port: u16, path: &str) -> Reply {
@@ -184,7 +187,7 @@ fn get(port: u16, path: &str) -> Reply {
 #[test]
 fn it_listens_on_127_0_0_1_and_nowhere_else() {
     let tree = tree();
-    let server = Server::bind(&tree.path(), 0).unwrap();
+    let server = Server::bind(Design::open(&tree.path()).unwrap(), 0).unwrap();
     let address = server.local_addr().unwrap();
     assert_eq!(address.ip().to_string(), "127.0.0.1");
     assert_ne!(address.port(), 0);
@@ -273,6 +276,43 @@ fn a_head_request_has_the_headers_and_no_body() {
     assert_eq!(reply.status, 200);
     assert_eq!(reply.header("content-length"), Some("12"));
     assert!(reply.body.is_empty());
+}
+
+#[test]
+fn the_icon_that_a_browser_asks_for_by_itself_is_no_content_and_nothing_else_changes() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    for reply in [
+        get(port, "/favicon.ico"),
+        get(port, "/favicon.ico?v=2"),
+        call(port, "HEAD", "/favicon.ico").send(),
+    ] {
+        assert_eq!(reply.status, 204);
+        assert!(reply.body.is_empty());
+        assert_eq!(reply.header("content-length"), None);
+        assert_eq!(reply.header("content-type"), None);
+    }
+    for path in [
+        "/almanac/favicon.ico",
+        "/favicon.png",
+        "/favicon.ico/",
+        "/%66avicon.ico",
+    ] {
+        assert_eq!(get(port, path).status, 404, "{path}");
+    }
+    let foreign = call(port, "GET", "/favicon.ico")
+        .with("Host", &format!("{MARKER}.example:{port}"))
+        .send();
+    assert_eq!(foreign.status, 403);
+    assert_eq!(call(port, "POST", "/favicon.ico").send().status, 405);
+
+    tree.put("favicon.ico", "icon");
+    let own = get(port, "/favicon.ico");
+    assert_eq!(
+        (own.status, own.header("content-type"), own.text().as_str()),
+        (200, Some("image/x-icon"), "icon")
+    );
 }
 
 #[test]

@@ -350,9 +350,14 @@ fn check_pages(dir: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     }
 }
 
-/// Prints the address when the server is ready, then serves until the process is stopped.
+/// Prints the address when the server is ready, then serves until the process is stopped. Exits 2
+/// when the folder is not one, and 1 when the port cannot be listened on.
 fn serve(dir: &Path, port: u16, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    match Server::bind(dir, port) {
+    let Ok(design) = Design::open(dir) else {
+        writeln!(err, "error: {} is not a folder", dir.display()).ok();
+        return 2;
+    };
+    match Server::bind(design, port) {
         Ok(server) => {
             writeln!(out, "{}", server.address()).ok();
             out.flush().ok();
