@@ -27,8 +27,12 @@ pub const CHROME: &str = "UNBUILT_CHROME";
 const WATCHDOG: &str = "UNBUILT_BROWSER_WATCHDOG";
 /// The start of the names of the profile folders, in the system's temporary folder.
 pub const PROFILE_PREFIX: &str = "unbuilt-browser-";
-/// How long the watchdog waits for the last process of Chrome to let go of its standard error.
-const GONE: Duration = Duration::from_secs(5);
+/// How long the watchdog waits for the last process of Chrome to let go of its standard error. The
+/// helpers of Chrome let go within a few hundred milliseconds of the browser's end. A browser that
+/// has run for about 20 seconds also starts a process of the system's updater, which keeps the pipe
+/// open until about 45 seconds after the browser began. A longer wait would hold up the end of
+/// every run that is longer than that, for nothing that the profile folder needs.
+const GONE: Duration = Duration::from_secs(1);
 
 /// Where a browser was found, by [`CHROME`] first and then in the usual places of macOS and Linux.
 /// `Ok(None)` is no browser anywhere. An error is a [`CHROME`] that names no file, which is a
