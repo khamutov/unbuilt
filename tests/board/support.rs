@@ -131,6 +131,14 @@ impl Site {
         fs::write(&path, text.replacen(from, to, 1)).unwrap();
     }
 
+    /// Replaces every `from` with `to` in a file, as [`Site::edit`] does for the first.
+    pub fn edit_all(&self, relative: &str, from: &str, to: &str) {
+        let path = self.root().join(relative);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "{relative} holds no {from:?}");
+        fs::write(&path, text.replace(from, to)).unwrap();
+    }
+
     /// Adds `text` to the end of a file, as a person who edits it in a commit does.
     pub fn append(&self, relative: &str, text: &str) {
         let path = self.root().join(relative);
@@ -152,6 +160,11 @@ impl Site {
         stream.read_to_end(&mut data).ok();
         let split = data.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
         serde_json::from_slice(&data[split + 4..]).unwrap()
+    }
+
+    /// The element that the server holds as selected, or `null`.
+    pub fn selection(&self) -> Value {
+        self.get_json("/__selection")["selection"].clone()
     }
 
     /// The lines of the comment file of a board of the Almanac product, each as JSON, in file order.
@@ -288,6 +301,11 @@ impl<'b> Board<'b> {
             READ_ONLY,
         );
         board
+    }
+
+    /// Another window on the same site, which opens `path`.
+    pub fn beside(&self, browser: &'b Browser, path: &str) -> Board<'b> {
+        Board::open_from(browser, Rc::clone(&self.site), self.origin.clone(), path)
     }
 
     fn open_from(browser: &'b Browser, site: Rc<Site>, origin: String, path: &str) -> Board<'b> {
@@ -503,7 +521,7 @@ impl<'b> Board<'b> {
     /// left. A request is noted as it is made, so a test can say that none was.
     pub fn note_requests(&mut self) {
         let _: Value = self.eval(
-            "(() => { window.noted = []; const real = window.fetch.bind(window); window.fetch = (input, init) => { const url = new URL(typeof input === 'string' ? input : input.url, location.href); window.noted.push({ method: init?.method ?? 'GET', path: url.pathname + url.search }); return real(input, init); }; return true; })()",
+            "(() => { window.noted = []; const real = window.fetch.bind(window); window.fetch = (input, init) => { const url = new URL(typeof input === 'string' ? input : input.url, location.href); window.noted.push({ method: init?.method ?? 'GET', path: url.pathname + url.search, body: init?.body ?? null }); return real(input, init); }; return true; })()",
         );
     }
 
@@ -524,6 +542,7 @@ impl<'b> Board<'b> {
 pub struct Noted {
     pub method: String,
     pub path: String,
+    pub body: Option<String>,
 }
 
 /// The board has started on a server that cannot save: the page has loaded, the script has added

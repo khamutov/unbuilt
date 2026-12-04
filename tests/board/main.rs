@@ -17,6 +17,7 @@ mod driver;
 mod layout;
 mod panel;
 mod review;
+mod selection;
 mod view;
 
 use runner::{Body, Case};
@@ -51,7 +52,6 @@ fn main() -> ExitCode {
         Browser layout::a_fitted_state_stays_whole_while_it_grows,
         Browser layout::the_ground_grid_follows_the_view_and_fades,
         Browser layout::a_board_loads_without_an_error,
-        Browser review::a_click_selects_an_element_and_the_server_holds_it,
         Browser review::an_edited_screen_redraws_its_frame_without_a_reload,
         Browser comments::the_button_and_the_key_c_enter_comment_mode_and_esc_leaves_it,
         Browser comments::the_outline_sits_on_the_element_under_the_pointer,
@@ -74,6 +74,18 @@ fn main() -> ExitCode {
         Browser comments::a_pin_shows_with_its_frame_and_its_entry_switches_the_theme,
         Browser comments::a_comment_file_that_changes_on_disk_shows_on_the_open_board,
         Browser comments::a_board_on_a_static_server_cannot_save,
+        Browser selection::a_click_selects_the_element_and_the_server_holds_it,
+        Browser selection::unbuilt_selection_prints_the_element_that_was_clicked,
+        Browser selection::a_drag_does_not_select_and_a_shake_of_two_pixels_does,
+        Browser selection::a_click_on_the_toolbar_or_a_list_keeps_the_selection,
+        Browser selection::esc_and_a_click_on_the_ground_clear_the_selection,
+        Browser selection::esc_clears_the_selection_after_the_form_and_comment_mode,
+        Browser selection::the_box_follows_the_element_through_the_view,
+        Browser selection::the_box_stays_on_its_element_when_a_frame_above_grows,
+        Browser selection::the_selection_moves_to_the_other_theme,
+        Browser selection::an_element_that_moved_keeps_the_selection_in_its_new_place,
+        Browser selection::an_element_that_is_gone_drops_the_selection,
+        Browser selection::closing_a_board_clears_only_the_selection_it_made,
     ])
 }
 
