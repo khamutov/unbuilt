@@ -20,4 +20,8 @@ jobs:
           rustup default stable
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      # The board's tests drive the Google Chrome that both runner images ship. A missing browser
+      # would only skip them, so here it fails them.
       - run: cargo test --locked
+        env:
+          UNBUILT_BROWSER: required
