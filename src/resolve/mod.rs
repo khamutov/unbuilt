@@ -237,7 +237,7 @@ fn find(html: &str, file: String, pointed: Pointed<'_>) -> Result<Resolved, Unre
     let said = squash(pointed.text);
     // Places in `matched`, counted from 0, of the elements whose text is the recorded text.
     let reading: Vec<usize> = (0..count)
-        .filter(|place| squash(&tree.text(matched[*place])).starts_with(&said))
+        .filter(|place| tree.text(matched[*place]).starts_with(&said))
         .collect();
     let at = |place: usize, how: How| {
         let element = tree.element(matched[place]);
@@ -315,9 +315,10 @@ fn squash(text: &str) -> String {
     kept
 }
 
-/// The length of the `&name;` or `&#123;` that starts `text`, or `None`.
+/// The length of the `&name;` or `&#123;` that starts `text`, or `None`. A name is at most 31
+/// characters, so the `;` is looked for only that far, and a text of many `&` is read once.
 fn reference_length(text: &str) -> Option<usize> {
-    let end = text[1..].find(';')? + 1;
+    let end = text.bytes().take(33).position(|byte| byte == b';')?;
     let name = &text[1..end];
     let named = (1..=31).contains(&name.len())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'#');

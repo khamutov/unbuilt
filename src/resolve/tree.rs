@@ -1,7 +1,7 @@
 //! The elements of a page as a browser makes them from its markup, so that a selector can pick
 //! one. It is built from the tokens of `html` and keeps what a pin's `target` needs: each
 //! element's name, attributes, parent, the line of its start tag, where its markup is in the page,
-//! and the text in it.
+//! and the text in it as a person reads it.
 //!
 //! A browser also makes elements that the markup does not write, and closes elements that it does
 //! not close, and a count of the elements that a selector matches is only the browser's count if
@@ -18,7 +18,9 @@
 //! A page whose markup is broken in ways that the tokenizer of `html` stops at is read as far as
 //! the tokenizer reads.
 
+use super::squash;
 use crate::html::{Attrs, Token, tokenize};
+use std::collections::HashMap;
 use std::ops::Range;
 
 pub struct Element {
@@ -35,14 +37,17 @@ pub struct Element {
     /// Where the page wrote the end tag of an `html` or a `body`, which closes nothing: the element
     /// stays open to the end of the page, and its markup still ends at that tag.
     written_end: Option<usize>,
-    texts: Range<usize>,
+    /// Where the text inside it is in the text of the tree.
+    text: Range<usize>,
 }
 
 /// The elements in the order of their start tags, which is document order.
 pub struct Tree {
     elements: Vec<Element>,
-    /// The text of the page that a reader sees, in pieces, in document order.
-    texts: Vec<String>,
+    /// The text of the page that a reader sees, in document order, as `squash` gives it. The text
+    /// inside an element is a run of it, so each piece is squashed once, and not again for each
+    /// element that holds it, as nested elements all hold the text of the innermost.
+    text: String,
 }
 
 impl Tree {
@@ -50,9 +55,9 @@ impl Tree {
         let mut builder = Builder {
             tree: Tree {
                 elements: Vec::new(),
-                texts: Vec::new(),
+                text: String::new(),
             },
-            open: Vec::new(),
+            open: Open::default(),
             cursor: 0..0,
             html: false,
             head: false,
@@ -67,7 +72,7 @@ impl Tree {
                     at,
                 } => builder.start(name, attrs, line, at),
                 Token::End { name, at, .. } => builder.end(&name, at),
-                Token::Text { text, .. } => builder.text(text),
+                Token::Text { text, .. } => builder.text(&text),
             }
         }
         builder.cursor = html.len()..html.len();
@@ -84,17 +89,16 @@ impl Tree {
         0..self.elements.len()
     }
 
-    /// The text inside an element and its descendants, as the markup writes it. A script, a style
-    /// and a template have none that a reader sees.
-    pub fn text(&self, id: usize) -> String {
-        self.texts[self.elements[id].texts.clone()].concat()
+    /// The text inside an element and its descendants, as `squash` gives it. A script, a style and
+    /// a template have none that a reader sees.
+    pub fn text(&self, id: usize) -> &str {
+        &self.text[self.elements[id].text.clone()]
     }
 }
 
 struct Builder {
     tree: Tree,
-    /// The elements that are open, the innermost last.
-    open: Vec<usize>,
+    open: Open,
     /// Where the tag that is being read is in the page. An element that the tag closes, with no end
     /// tag of its own, ends where the tag begins.
     cursor: Range<usize>,
@@ -246,25 +250,20 @@ impl Builder {
 
     fn end(&mut self, name: &str, at: Range<usize>) {
         self.cursor = at;
-        let named = self
-            .open
-            .iter()
-            .rposition(|id| self.tree.elements[*id].name == name);
+        let Some(depth) = self.open.innermost_of(&[name]) else {
+            return;
+        };
+        let id = self.open.at(depth);
         if matches!(name, "html" | "body") {
-            if let Some(depth) = named {
-                self.tree.elements[self.open[depth]].written_end = Some(self.cursor.end);
-            }
+            self.tree.elements[id].written_end = Some(self.cursor.end);
             return;
         }
-        if let Some(depth) = named {
-            let id = self.open[depth];
-            self.close_to(depth);
-            self.tree.elements[id].span.end = self.cursor.end;
-        }
+        self.close_to(depth);
+        self.tree.elements[id].span.end = self.cursor.end;
     }
 
-    fn text(&mut self, text: String) {
-        let Some(&inside) = self.open.last() else {
+    fn text(&mut self, text: &str) {
+        let Some(inside) = self.open.innermost() else {
             return;
         };
         let element = &self.tree.elements[inside];
@@ -273,7 +272,7 @@ impl Builder {
             "script" | "style" | "template" | "noscript"
         );
         if element.in_document && !unseen {
-            self.tree.texts.push(text);
+            self.tree.text.push_str(&squash(text));
         }
     }
 
@@ -285,11 +284,7 @@ impl Builder {
     }
 
     fn close_head(&mut self) {
-        if let Some(depth) = self
-            .open
-            .iter()
-            .rposition(|id| self.tree.elements[*id].name == "head")
-        {
+        if let Some(depth) = self.open.innermost_of(&["head"]) {
             self.close_to(depth);
         }
     }
@@ -299,23 +294,21 @@ impl Builder {
             .iter()
             .filter(|rule| rule.incoming.contains(&incoming))
         {
-            for (depth, id) in self.open.iter().enumerate().rev() {
-                let name = self.tree.elements[*id].name.as_str();
-                if rule.closes.contains(&name) {
-                    self.close_to(depth);
-                    break;
-                }
-                if rule.stops.contains(&name) {
-                    break;
-                }
+            if let Some(depth) = self.open.innermost_of(rule.closes)
+                && self
+                    .open
+                    .innermost_of(rule.stops)
+                    .is_none_or(|stop| stop < depth)
+            {
+                self.close_to(depth);
             }
         }
     }
 
     fn top_is(&self, name: &str) -> bool {
         self.open
-            .last()
-            .is_some_and(|id| self.tree.elements[*id].name == name)
+            .innermost()
+            .is_some_and(|id| self.tree.elements[id].name == name)
     }
 
     /// Closes the open element at `depth` and every one inside it, each ending where the tag that
@@ -324,7 +317,7 @@ impl Builder {
         while self.open.len() > depth {
             if let Some(id) = self.open.pop() {
                 let element = &mut self.tree.elements[id];
-                element.texts.end = self.tree.texts.len();
+                element.text.end = self.tree.text.len();
                 element.span.end = element.written_end.unwrap_or(self.cursor.start);
             }
         }
@@ -332,13 +325,14 @@ impl Builder {
 
     /// Adds an element inside the innermost open one and opens it.
     fn push(&mut self, name: String, attrs: Attrs, line: usize) -> usize {
-        let parent = self.open.last().copied();
+        let parent = self.open.innermost();
         let in_document = parent.is_none_or(|parent| {
             let parent = &self.tree.elements[parent];
             parent.in_document && !matches!(parent.name.as_str(), "template" | "noscript")
         });
-        let at = self.tree.texts.len();
+        let at = self.tree.text.len();
         let id = self.tree.elements.len();
+        self.open.push(id, &name);
         self.tree.elements.push(Element {
             name,
             attrs,
@@ -347,10 +341,56 @@ impl Builder {
             in_document,
             span: self.cursor.clone(),
             written_end: None,
-            texts: at..at,
+            text: at..at,
         });
-        self.open.push(id);
         id
+    }
+}
+
+/// The elements that are open, the innermost last. A tag asks for the innermost open element of a
+/// name, and a page that closes nothing has as many open as it has tags, so where each name is open
+/// is kept as elements open and close, and not found by a walk down all of them.
+#[derive(Default)]
+struct Open {
+    /// The id and the name of each open element.
+    elements: Vec<(usize, String)>,
+    /// For each name, the depths in `elements` that hold an element of that name, the innermost
+    /// last.
+    depths: HashMap<String, Vec<usize>>,
+}
+
+impl Open {
+    fn len(&self) -> usize {
+        self.elements.len()
+    }
+
+    /// The id of the open element at `depth`.
+    fn at(&self, depth: usize) -> usize {
+        self.elements[depth].0
+    }
+
+    fn innermost(&self) -> Option<usize> {
+        self.elements.last().map(|(id, _)| *id)
+    }
+
+    /// The depth of the innermost open element whose name is one of `names`.
+    fn innermost_of(&self, names: &[&str]) -> Option<usize> {
+        names
+            .iter()
+            .filter_map(|name| self.depths.get(*name)?.last().copied())
+            .max()
+    }
+
+    fn push(&mut self, id: usize, name: &str) {
+        let depth = self.elements.len();
+        self.depths.entry(name.to_owned()).or_default().push(depth);
+        self.elements.push((id, name.to_owned()));
+    }
+
+    fn pop(&mut self) -> Option<usize> {
+        let (id, name) = self.elements.pop()?;
+        self.depths.get_mut(&name).and_then(Vec::pop);
+        Some(id)
     }
 }
 
@@ -499,8 +539,38 @@ mod tests {
                 .unwrap();
             tree.text(id)
         };
-        assert_eq!(text(0), "One two three");
+        assert_eq!(text(0), "onetwothree");
         assert_eq!(text(1), "four");
+    }
+
+    #[test]
+    fn a_tag_closes_the_innermost_open_element_it_names_and_leaves_none_open_that_it_closed() {
+        let html = format!(
+            "<body>{}{}</b><li>x<div>{}<li>y</i>z",
+            "<b>".repeat(3),
+            "<i>".repeat(3),
+            "<p><span>".repeat(2)
+        );
+        assert_eq!(
+            shape(&html),
+            [
+                "->html",
+                "html>body",
+                "body>b",
+                "b>b",
+                "b>b",
+                "b>i",
+                "i>i",
+                "i>i",
+                "b>li",
+                "li>div",
+                "div>p",
+                "p>span",
+                "div>p",
+                "p>span",
+                "b>li"
+            ]
+        );
     }
 
     #[test]

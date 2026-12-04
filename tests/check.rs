@@ -2164,8 +2164,9 @@ mod markup {
 
 /// A page or a stylesheet that a person half typed, or that is only hostile, must not stop the
 /// check. Each of these is a file of a megabyte or less that the check must read to the end, in
-/// time that is linear in its size. A run that takes more than a few seconds is a hang, and it ends
-/// the test process, so that nothing is left spinning.
+/// time that is linear in its size. A screen is also read by `comments list`, which finds the
+/// element that a pin is on in it, and the same holds there. A run that takes more than a few
+/// seconds is a hang, and it ends the test process, so that nothing is left spinning.
 mod hostile {
     use super::*;
     use std::sync::{Mutex, PoisonError, mpsc};
@@ -2177,36 +2178,65 @@ mod hostile {
     /// other megabytes is slow for a reason that is not the check's. One read is timed at a time.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
+    /// Runs `job` on a thread of its own and returns what it gave and how long it took. A job that
+    /// does not finish ends the test process.
+    fn timed<T: Send + 'static>(
+        what: &str,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> (T, Duration) {
+        let (done, wait) = mpsc::channel();
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        let started = Instant::now();
+        std::thread::spawn(move || {
+            done.send(job()).ok();
+        });
+        let Ok(given) = wait.recv_timeout(Duration::from_secs(20)) else {
+            eprintln!("the check did not finish on {what}");
+            std::process::abort();
+        };
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(8), "{what} took {took:?}");
+        (given, took)
+    }
+
     /// Checks a folder that holds the file at `name`, and returns how long it took.
     fn read(name: &str, text: String) -> Duration {
         let fixture = Fixture::screens();
         fixture.put(name, &text);
         let folder = fixture.dir.path().to_owned();
         let settings = fixture.settings();
-        let (done, wait) = mpsc::channel();
-        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        let started = Instant::now();
-        std::thread::spawn(move || {
-            let report = lint::check(&folder, &settings);
-            done.send(report.is_ok()).ok();
+        let (read_to_the_end, took) = timed(&format!("{name}: {text:.40}"), move || {
+            lint::check(&folder, &settings).is_ok()
         });
-        match wait.recv_timeout(Duration::from_secs(20)) {
-            Ok(read_to_the_end) => assert!(read_to_the_end),
-            Err(_) => {
-                eprintln!(
-                    "the check did not finish on {name}: {:.40}",
-                    text_of(&fixture, name)
-                );
-                std::process::abort();
-            }
-        }
-        let took = started.elapsed();
-        assert!(took < Duration::from_secs(8), "{name} took {took:?}");
+        assert!(read_to_the_end);
         took
     }
 
-    fn text_of(fixture: &Fixture, name: &str) -> String {
-        fixture.read(name)
+    /// Where `comments list` finds the element of an open comment on the screen `s.html`, as
+    /// `LINE:COLUMN`, when the screen is `page` and the pin recorded `target` with `text`, as the
+    /// `nth` of `of` elements that `target` matched.
+    fn pointed(page: String, target: &str, text: &str, (nth, of): (usize, usize)) -> String {
+        let fixture = Fixture::screens();
+        fixture.put(S, &page);
+        fixture.put(
+            "p/comments/b.jsonl",
+            &format!(
+                "{{\"id\":1,\"status\":\"open\",\"flow\":\"s\",\"screen\":\"s.html\",\"width\":392,\"theme\":\"light\",\"x\":1,\"y\":2,\"target\":\"{target}\",\"target_text\":\"{text}\",\"target_nth\":{nth},\"target_of\":{of},\"text\":\"t\",\"at\":\"2026-12-01T14:20:05Z\",\"replies\":[]}}\n"
+            ),
+        );
+        let folder = fixture.dir.path().to_str().unwrap().to_owned();
+        let ((code, out, err), _) = timed(&format!("{target} in {page:.40}"), move || {
+            design(&["comments", "list", &folder])
+        });
+        assert_eq!(code, 0, "{err}");
+        let at = out
+            .lines()
+            .find_map(|line| line.trim_start().strip_prefix("element at:"))
+            .unwrap_or_else(|| panic!("no element in {out}"));
+        at.rsplit_once("s.html:")
+            .unwrap_or_else(|| panic!("{at}"))
+            .1
+            .to_owned()
     }
 
     fn page(text: impl Into<String>) -> Duration {
@@ -2363,6 +2393,44 @@ mod hostile {
             .collect();
         let board = BOARD.replace("</section>\n</div>", &format!("{frames}</section>\n</div>"));
         read(B, board);
+    }
+
+    #[test]
+    fn a_pin_on_a_screen_of_a_megabyte_on_one_line_is_found_quickly_at_its_column() {
+        for (unit, target, tag) in [
+            ("<a class=c>x</a>", "a.c", "<a "),
+            ("<li class=c>x", "li.c", "<li "),
+            ("<p class=c>x", "p.c", "<p "),
+            ("<td class=c>x", "td.c", "<td "),
+            ("<b class=c>x", "b.c", "<b "),
+            ("<b class=c>x</i>", "b.c", "<b "),
+            ("<section class=c>x", "section.c", "<section "),
+            ("<div class=c><b>x", "div.c > b", "<b>"),
+        ] {
+            let count = MEGABYTE / unit.len();
+            let page = unit.repeat(count);
+            let last = page.rfind(tag).unwrap() + 1;
+            let at = pointed(page, target, "x", (count, count));
+            assert_eq!(at, format!("1:{last}"), "{unit}");
+        }
+    }
+
+    #[test]
+    fn a_pin_on_an_element_whose_text_is_a_megabyte_of_one_character_is_found_quickly() {
+        for unit in ["&", "&a", "&#", ";", " ", "x", "é"] {
+            let page = format!("<p class=c>{}</p>", unit.repeat(MEGABYTE / unit.len()));
+            assert_eq!(pointed(page, "p.c", "", (1, 1)), "1:1", "{unit}");
+        }
+    }
+
+    #[test]
+    fn a_pin_on_a_screen_of_fifty_thousand_elements_is_found_quickly_by_its_text() {
+        for (open, target) in [("<li class=c>", "li.c"), ("<div class=c>", "div.c")] {
+            let page: String = (0..50_000).map(|n| format!("{open}n{n}\n")).collect();
+            // the page has one element more than when the pin was dropped, so its text finds it
+            let at = pointed(page, target, "n25000", (25_001, 49_999));
+            assert_eq!(at, "25001:1", "{open}");
+        }
     }
 
     #[test]
