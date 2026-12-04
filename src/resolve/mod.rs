@@ -10,6 +10,7 @@ mod selector;
 mod tree;
 
 use crate::comments::{Comment, Nth, Pin};
+use crate::lines;
 use crate::names::{ProductName, ScreenFile};
 use crate::paths::Design;
 use crate::refusal::Refusal;
@@ -243,7 +244,7 @@ fn find(html: &str, file: String, pointed: Pointed<'_>) -> Result<Resolved, Unre
         Ok(Resolved {
             file,
             line: element.line,
-            column: element.column,
+            column: lines::column(html, element.span.start),
             how,
             markup: html
                 .get(element.span.clone())
@@ -376,6 +377,12 @@ mod tests {
             let found = find_in(&html, text, Some((nth, 10))).unwrap();
             assert_eq!(found.line, 2 + usize::try_from(nth).unwrap());
         }
+    }
+
+    #[test]
+    fn the_column_counts_the_characters_before_the_start_tag_on_its_line() {
+        let found = find_in("<body>\n<p>é <a class=act>Edit</a>", "Edit", Some((1, 1))).unwrap();
+        assert_eq!((found.line, found.column), (2, 6));
     }
 
     #[test]

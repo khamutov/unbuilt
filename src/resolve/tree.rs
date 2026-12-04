@@ -1,7 +1,7 @@
 //! The elements of a page as a browser makes them from its markup, so that a selector can pick
 //! one. It is built from the tokens of `html` and keeps what a pin's `target` needs: each
-//! element's name, attributes, parent, the line and column of its start tag, where its markup is in
-//! the page, and the text in it.
+//! element's name, attributes, parent, the line of its start tag, where its markup is in the page,
+//! and the text in it.
 //!
 //! A browser also makes elements that the markup does not write, and closes elements that it does
 //! not close, and a count of the elements that a selector matches is only the browser's count if
@@ -25,7 +25,6 @@ pub struct Element {
     pub name: String,
     pub attrs: Attrs,
     pub line: usize,
-    pub column: usize,
     pub parent: Option<usize>,
     /// Whether a selector can match it: it is not inside a `template` or a `noscript`.
     pub in_document: bool,
@@ -65,9 +64,8 @@ impl Tree {
                     name,
                     attrs,
                     line,
-                    column,
                     at,
-                } => builder.start(name, attrs, line, column, at),
+                } => builder.start(name, attrs, line, at),
                 Token::End { name, at, .. } => builder.end(&name, at),
                 Token::Text { text, .. } => builder.text(text),
             }
@@ -202,18 +200,18 @@ const IMPLIED: &[Implied] = &[
 ];
 
 impl Builder {
-    fn start(&mut self, name: String, attrs: Attrs, line: usize, column: usize, at: Range<usize>) {
+    fn start(&mut self, name: String, attrs: Attrs, line: usize, at: Range<usize>) {
         self.cursor = at;
         match name.as_str() {
             "html" => {
                 if !self.html {
                     self.html = true;
-                    self.push(name, attrs, line, column);
+                    self.push(name, attrs, line);
                 }
                 return;
             }
             "head" | "body" => {
-                self.imply_html(line, column);
+                self.imply_html(line);
                 if self.body || (name == "head" && self.head) {
                     return;
                 }
@@ -223,23 +221,23 @@ impl Builder {
                 } else {
                     self.head = true;
                 }
-                self.push(name, attrs, line, column);
+                self.push(name, attrs, line);
                 return;
             }
             _ => {}
         }
-        self.imply_html(line, column);
+        self.imply_html(line);
         if !self.body && !HEAD.contains(&name.as_str()) {
             self.close_head();
             self.body = true;
-            self.push("body".to_owned(), Attrs::default(), line, column);
+            self.push("body".to_owned(), Attrs::default(), line);
         }
         self.close_implied(&name);
         if name == "tr" && self.top_is("table") {
-            self.push("tbody".to_owned(), Attrs::default(), line, column);
+            self.push("tbody".to_owned(), Attrs::default(), line);
         }
         let void = VOID.contains(&name.as_str());
-        let id = self.push(name, attrs, line, column);
+        let id = self.push(name, attrs, line);
         if void {
             self.close_to(self.open.len() - 1);
             self.tree.elements[id].span.end = self.cursor.end;
@@ -279,10 +277,10 @@ impl Builder {
         }
     }
 
-    fn imply_html(&mut self, line: usize, column: usize) {
+    fn imply_html(&mut self, line: usize) {
         if !self.html {
             self.html = true;
-            self.push("html".to_owned(), Attrs::default(), line, column);
+            self.push("html".to_owned(), Attrs::default(), line);
         }
     }
 
@@ -333,7 +331,7 @@ impl Builder {
     }
 
     /// Adds an element inside the innermost open one and opens it.
-    fn push(&mut self, name: String, attrs: Attrs, line: usize, column: usize) -> usize {
+    fn push(&mut self, name: String, attrs: Attrs, line: usize) -> usize {
         let parent = self.open.last().copied();
         let in_document = parent.is_none_or(|parent| {
             let parent = &self.tree.elements[parent];
@@ -345,7 +343,6 @@ impl Builder {
             name,
             attrs,
             line,
-            column,
             parent,
             in_document,
             span: self.cursor.clone(),
@@ -507,13 +504,14 @@ mod tests {
     }
 
     #[test]
-    fn a_start_tag_has_the_line_and_column_it_opens_at() {
-        let tree = Tree::build("<body>\n  <p>a</p>\n<p>b</p>");
-        let at: Vec<(usize, usize)> = tree
+    fn an_element_has_the_line_of_its_start_tag_and_its_markup_starts_at_the_angle_bracket() {
+        let html = "<body>\n  <p>a</p>\n<p>b</p>";
+        let tree = Tree::build(html);
+        let at: Vec<(usize, &str)> = tree
             .ids()
             .filter(|id| tree.element(*id).name == "p")
-            .map(|id| (tree.element(id).line, tree.element(id).column))
+            .map(|id| (tree.element(id).line, &html[tree.element(id).span.start..]))
             .collect();
-        assert_eq!(at, [(2, 3), (3, 1)]);
+        assert_eq!(at, [(2, "<p>a</p>\n<p>b</p>"), (3, "<p>b</p>")]);
     }
 }
