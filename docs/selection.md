@@ -10,7 +10,7 @@ Selecting needs no mode. A click on an element of a screen selects it, and a dra
 
 - **The outline.** The selected element has a steady box in the tool's blue, with a tint inside and a halo outside, and a label with the element's short selector, as `a.al-day__action`. The label is above the box, and inside it where the board ends above the box. The outline under the pointer in comment mode is a bare box that moves with the pointer, so the two do not look alike.
 - **One at a time.** A second click selects the second element and drops the first.
-- **Clearing.** Esc clears it. So does a click on the ground or on the text of a row, anywhere that is not an element of a screen. A click on the toolbar, the list of screens or the list of comments keeps it. Esc closes the list of boards first if it is open, then drops an open comment form, then leaves comment mode, and only then clears the selection.
+- **Clearing.** Esc clears it. So does a click on the ground or on the text of a state, anywhere that is not an element of a screen. A click on the toolbar, the list of screens or the list of comments keeps it. Esc closes the list of boards first if it is open, then drops an open comment form, then leaves comment mode, and only then clears the selection.
 - **Following.** The box is placed from the element's own box, so it stays on the element through a pan, a zoom, and a frame above it that grows. When a change to the folder draws the screen again, the board finds the element again in the new page by its selector and its place among the matches, as [the source finder](comments.md#finding-the-element-in-the-source) does. When the element is gone, the selection ends and the server is told.
 - **The theme.** When the Theme switch shows the other theme, the selection moves to the same element in the other theme's frame. The server is told the new theme. When that page has not loaded yet, the box waits and appears when it has.
 - **Comment mode.** A click in comment mode adds a comment, as it did. It leaves a selection that was made before as it is.
@@ -42,7 +42,7 @@ The body is one JSON object, at most 16384 bytes, with these keys and no other.
 | Key | Type | Meaning |
 |---|---|---|
 | `product`, `board` | Strings | The board's names, as in `almanac/boards/month.html`. The board must have a page. |
-| `flow` | String | The `id` of the row that holds the frame. |
+| `flow` | String | The `id` of the state that holds the frame. |
 | `screen` | String | The screen page of the frame, as `month-notes.html`. |
 | `width` | A whole number | The width of the frame. |
 | `theme` | `"light"` or `"dark"` | The theme the frame was in force in. |

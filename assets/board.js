@@ -608,9 +608,9 @@
     return found;
   }
 
-  // What a pointer is over: a row of the board and, in it, either a screen, with the point in the screen's own pixels and the element there,
-  // or the row alone, with the element of the board under the pointer. `at` is a pointer event, or an object with its target and place. The
-  // pointer's place is measured against the box of the iframe or the row on the page, which the canvas has scaled, and so it comes out in the
+  // What a pointer is over: a state of the board and, in it, either a screen, with the point in the screen's own pixels and the element there,
+  // or the state alone, with the element of the board under the pointer. `at` is a pointer event, or an object with its target and place. The
+  // pointer's place is measured against the box of the iframe or the state on the page, which the canvas has scaled, and so it comes out in the
   // pixels of the screen's own window. A click records what this finds and the pointer's outline draws the same, so that the element that
   // is outlined is the element that is recorded.
   function overWhat(at) {
@@ -642,7 +642,7 @@
     return { flow, shows, x, y, el };
   }
 
-  // What a click on the board points at: a point in a screen, or a point on the row.
+  // What a click on the board points at: a point in a screen, or a point on the state.
   function pointedAt(e) {
     const over = overWhat(e);
     if (!over) return null;
