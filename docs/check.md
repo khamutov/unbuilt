@@ -36,7 +36,7 @@ The design's only script is `board.js` at the root of a product.
 
 - A board loads it once, with `<script src>` and nothing inside the element. No other page loads a script.
 - No page has code in an event attribute, such as `onclick`, or in a `javascript:` address.
-- `board.js` itself calls `fetch` only with `ADDRESS.probe`, `ADDRESS.read` or `ADDRESS.write`, holds no string that starts with a scheme or with `//`, and does not name `XMLHttpRequest`, `WebSocket`, `sendBeacon`, `localStorage`, `sessionStorage`, `indexedDB`, `cookie`, `import`, `eval` or `Function`.
+- `board.js` itself calls `fetch` only with `ADDRESS.probe`, `ADDRESS.read`, `ADDRESS.write` or `ADDRESS.selection`, holds no string that starts with a scheme or with `//`, and does not name `XMLHttpRequest`, `WebSocket`, `sendBeacon`, `localStorage`, `sessionStorage`, `indexedDB`, `cookie`, `import`, `eval` or `Function`.
 
 ```
 almanac/components/note-field.html:92: [script] an inline script holds code in the page, and the only script is board.js, which a board loads with a src and nothing in the element

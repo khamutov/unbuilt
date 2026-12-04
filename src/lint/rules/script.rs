@@ -1,7 +1,7 @@
 //! The rule `script`: the design has one script, `board.js`. A board loads it once, with a `src`
 //! and nothing else in the element, and no other page loads any. No page has code in an event
 //! attribute or in a `javascript:` address. `board.js` reaches only the server that serves it, by
-//! the three addresses it names in `ADDRESS`, and keeps no store.
+//! the four addresses it names in `ADDRESS`, and keeps no store.
 
 use crate::lines::Lines;
 use crate::lint::folder::{BOARD_SCRIPT, Folder, Kind, Product};
@@ -88,7 +88,7 @@ pub fn board_js(folder: &Folder, product: &Product) -> Vec<Problem> {
             add(
                 *at,
                 format!(
-                    "{word} takes no named address: {BOARD_SCRIPT} asks its own server by ADDRESS.probe, ADDRESS.read and ADDRESS.write, and no other"
+                    "{word} takes no named address: {BOARD_SCRIPT} asks its own server by ADDRESS.probe, ADDRESS.read, ADDRESS.write and ADDRESS.selection, and no other"
                 ),
             );
         }
@@ -117,12 +117,12 @@ const NOT_IN_THE_SCRIPT: [&str; 10] = [
     "Function",
 ];
 
-/// Whether the text that follows a `fetch` starts the call with one of the three named addresses.
+/// Whether the text that follows a `fetch` starts the call with one of the four named addresses.
 fn names_an_address(after: &str) -> bool {
     let Some(rest) = after.strip_prefix("(ADDRESS.") else {
         return false;
     };
-    ["probe", "read", "write"].iter().any(|name| {
+    ["probe", "read", "write", "selection"].iter().any(|name| {
         rest.strip_prefix(name)
             .is_some_and(|tail| !tail.chars().next().is_some_and(is_word))
     })

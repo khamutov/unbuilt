@@ -1867,7 +1867,7 @@ mod tool_files {
 mod board_js {
     use super::*;
 
-    const ADDRESSES: &str = "const ADDRESS = { probe: '/__comments/', read: '../comments/', write: '/__comments/' };\nconst a = 1;\n";
+    const ADDRESSES: &str = "const ADDRESS = { probe: '/__comments/', read: '../comments/', write: '/__comments/', selection: '/__selection' };\nconst a = 1;\n";
 
     fn script(text: &str) -> Fixture {
         let fixture = Fixture::screens();
@@ -1936,6 +1936,7 @@ mod board_js {
             "fetch(ADDRESS.probe)",
             "fetch(ADDRESS.read + a + '.jsonl')",
             "fetch(ADDRESS.write + a, { method: 'POST' })",
+            "fetch(ADDRESS.selection, { method: 'PUT' })",
             "window.fetch(ADDRESS.read)",
             "const note = 'Note: a // b, /x and ../y'",
             "const prefetch = 1",
@@ -1956,6 +1957,7 @@ mod board_js {
             "fetch (ADDRESS.read)",
             "const f = fetch",
             "fetch(ADDRESS.readx)",
+            "fetch(ADDRESS.selectionx)",
             "fetch( ADDRESS.read )",
         ] {
             let found =
