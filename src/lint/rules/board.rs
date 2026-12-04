@@ -1,12 +1,16 @@
 //! The rule `board`: every screen page is shown by a frame on some board, and a board holds what
 //! `board.js` reads: one canvas, and flows that each have an id, which an address names, and a
-//! heading, which the list of screens shows.
+//! heading, which the list of screens shows. A canvas may set how many columns its flows stand in
+//! with `data-columns`.
 
 use crate::lint::folder::{Folder, Kind, Product};
 use crate::lint::page::Page;
 use crate::lint::problem::{Problem, Rule};
 use std::collections::HashSet;
 use std::path::Path;
+
+/// The most columns that `board.css` has a rule for, so the most that `data-columns` may ask for.
+const MOST_COLUMNS: u8 = 64;
 
 /// The canvas and the flows of a board.
 pub fn board(folder: &Folder, path: &Path, page: &Page) -> Vec<Problem> {
@@ -19,6 +23,22 @@ pub fn board(folder: &Folder, path: &Path, page: &Page) -> Vec<Problem> {
                 Rule::Board,
                 format!(
                     "a board has an element of the class {needed}, which board.js moves and scales, and this one has none"
+                ),
+            ));
+        }
+    }
+    for (value, line) in &page.columns {
+        // `board.css` matches the attribute as written, so the value must be exactly the number
+        let wanted = value
+            .parse::<u8>()
+            .is_ok_and(|n| (1..=MOST_COLUMNS).contains(&n) && n.to_string() == *value);
+        if !wanted {
+            found.push(folder.problem(
+                path,
+                *line,
+                Rule::Board,
+                format!(
+                    "data-columns is the number of columns of the canvas, a whole number from 1 to {MOST_COLUMNS} such as \"3\", and \"{value}\" is not one"
                 ),
             ));
         }

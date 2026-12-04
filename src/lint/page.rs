@@ -146,6 +146,8 @@ pub struct Page {
     pub anchors: Vec<Anchor>,
     pub frames: Vec<Frame>,
     pub flows: Vec<Flow>,
+    /// The `data-columns` of each element of the class `board-canvas`, as written, with its line.
+    pub columns: Vec<(String, usize)>,
     pub listed: Vec<Listed>,
     /// The declarations of its `style` attributes and then of its `style` elements.
     pub declarations: Vec<Declaration>,
@@ -189,14 +191,18 @@ pub fn read(text: &str, locate: &dyn Locate) -> Page {
                         page.markup_code.push((MarkupCode::JavascriptAddress, line));
                     }
                 }
+                let classes = attrs.get("class").unwrap_or_default();
                 page.classes.extend(
-                    attrs
-                        .get("class")
-                        .unwrap_or_default()
+                    classes
                         .split(is_space)
                         .filter(|class| !class.is_empty())
                         .map(|class| (class.to_owned(), line)),
                 );
+                if let Some(columns) = attrs.get("data-columns")
+                    && classes.split(is_space).any(|class| class == "board-canvas")
+                {
+                    page.columns.push((columns.to_owned(), line));
+                }
                 if let Some(id) = attrs.get("id") {
                     page.ids.insert(id.to_owned());
                 }
@@ -482,6 +488,14 @@ mod tests {
             found,
             [(Some("a"), "Onetwo", 1), (None, "", 2), (Some("c"), "", 3)]
         );
+    }
+
+    #[test]
+    fn the_data_columns_of_a_canvas_is_read_as_written_with_its_line() {
+        let page = read(
+            "<div class=\"board-canvas\" data-columns=\"3\">\n<div class=\"x board-canvas\" data-columns=\" 4 \"></div>\n<div data-columns=\"5\"></div><div class=\"board-canvas\"></div>",
+        );
+        assert_eq!(page.columns, [("3".to_owned(), 1), (" 4 ".to_owned(), 2)]);
     }
 
     #[test]

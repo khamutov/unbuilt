@@ -90,32 +90,148 @@
   --board-zoom: 1;
 }
 
-/* As wide as its frames, so that what sticks to the left edge has a box to stay in while the canvas scrolls across. */
+/* The states of a board read as the words of a text do: left to right, and onto the next line when a line is full. So a whole board
+   is about as wide as it is tall, as a window is, and a person reads a flow across and then down and not down a tower. A state is
+   as wide as its frames and starts at the top of its line, and a line is as tall as its tallest state. A column is as wide as its
+   widest state. --board-columns is how many columns there are: the least N whose square is at least the number of states, which the
+   quantity queries below count, so no script is needed. data-columns on the canvas sets it instead, and 1 is a tower. The gap is
+   more than four times the 32px between the frames of a state and nine times the 16px between a head and its frames, so that the
+   frames of one state read as a group and a head reads as the head of the frames under it and not of the line above. The canvas is
+   as wide as its states, so that what sticks to the left edge has a box to stay in while it scrolls across. */
 .board-canvas {
+  --board-columns: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--board-columns), max-content);
+  align-items: start;
+  justify-items: start;
+  gap: 144px;
   width: max-content;
   min-width: 100%;
+}
+
+/* A state is counted among the states, so a title or a lede beside them does not change the count. :where keeps these rules as weak
+   as the one above, so that data-columns, which is stronger, beats them. */
+.board-canvas:where(:has(> :nth-child(2 of .board-flow))) {
+  --board-columns: 2;
+}
+
+.board-canvas:where(:has(> :nth-child(5 of .board-flow))) {
+  --board-columns: 3;
+}
+
+.board-canvas:where(:has(> :nth-child(10 of .board-flow))) {
+  --board-columns: 4;
+}
+
+.board-canvas:where(:has(> :nth-child(17 of .board-flow))) {
+  --board-columns: 5;
+}
+
+.board-canvas:where(:has(> :nth-child(26 of .board-flow))) {
+  --board-columns: 6;
+}
+
+.board-canvas:where(:has(> :nth-child(37 of .board-flow))) {
+  --board-columns: 7;
+}
+
+.board-canvas:where(:has(> :nth-child(50 of .board-flow))) {
+  --board-columns: 8;
+}
+
+/* A number of columns is a number in a style, and a selector cannot read one out of an attribute, so each number that an author may
+   set is written out here. They are 1 to 64, and the check holds data-columns to them. */
+.board-canvas[data-columns="1"] { --board-columns: 1; }
+.board-canvas[data-columns="2"] { --board-columns: 2; }
+.board-canvas[data-columns="3"] { --board-columns: 3; }
+.board-canvas[data-columns="4"] { --board-columns: 4; }
+.board-canvas[data-columns="5"] { --board-columns: 5; }
+.board-canvas[data-columns="6"] { --board-columns: 6; }
+.board-canvas[data-columns="7"] { --board-columns: 7; }
+.board-canvas[data-columns="8"] { --board-columns: 8; }
+.board-canvas[data-columns="9"] { --board-columns: 9; }
+.board-canvas[data-columns="10"] { --board-columns: 10; }
+.board-canvas[data-columns="11"] { --board-columns: 11; }
+.board-canvas[data-columns="12"] { --board-columns: 12; }
+.board-canvas[data-columns="13"] { --board-columns: 13; }
+.board-canvas[data-columns="14"] { --board-columns: 14; }
+.board-canvas[data-columns="15"] { --board-columns: 15; }
+.board-canvas[data-columns="16"] { --board-columns: 16; }
+.board-canvas[data-columns="17"] { --board-columns: 17; }
+.board-canvas[data-columns="18"] { --board-columns: 18; }
+.board-canvas[data-columns="19"] { --board-columns: 19; }
+.board-canvas[data-columns="20"] { --board-columns: 20; }
+.board-canvas[data-columns="21"] { --board-columns: 21; }
+.board-canvas[data-columns="22"] { --board-columns: 22; }
+.board-canvas[data-columns="23"] { --board-columns: 23; }
+.board-canvas[data-columns="24"] { --board-columns: 24; }
+.board-canvas[data-columns="25"] { --board-columns: 25; }
+.board-canvas[data-columns="26"] { --board-columns: 26; }
+.board-canvas[data-columns="27"] { --board-columns: 27; }
+.board-canvas[data-columns="28"] { --board-columns: 28; }
+.board-canvas[data-columns="29"] { --board-columns: 29; }
+.board-canvas[data-columns="30"] { --board-columns: 30; }
+.board-canvas[data-columns="31"] { --board-columns: 31; }
+.board-canvas[data-columns="32"] { --board-columns: 32; }
+.board-canvas[data-columns="33"] { --board-columns: 33; }
+.board-canvas[data-columns="34"] { --board-columns: 34; }
+.board-canvas[data-columns="35"] { --board-columns: 35; }
+.board-canvas[data-columns="36"] { --board-columns: 36; }
+.board-canvas[data-columns="37"] { --board-columns: 37; }
+.board-canvas[data-columns="38"] { --board-columns: 38; }
+.board-canvas[data-columns="39"] { --board-columns: 39; }
+.board-canvas[data-columns="40"] { --board-columns: 40; }
+.board-canvas[data-columns="41"] { --board-columns: 41; }
+.board-canvas[data-columns="42"] { --board-columns: 42; }
+.board-canvas[data-columns="43"] { --board-columns: 43; }
+.board-canvas[data-columns="44"] { --board-columns: 44; }
+.board-canvas[data-columns="45"] { --board-columns: 45; }
+.board-canvas[data-columns="46"] { --board-columns: 46; }
+.board-canvas[data-columns="47"] { --board-columns: 47; }
+.board-canvas[data-columns="48"] { --board-columns: 48; }
+.board-canvas[data-columns="49"] { --board-columns: 49; }
+.board-canvas[data-columns="50"] { --board-columns: 50; }
+.board-canvas[data-columns="51"] { --board-columns: 51; }
+.board-canvas[data-columns="52"] { --board-columns: 52; }
+.board-canvas[data-columns="53"] { --board-columns: 53; }
+.board-canvas[data-columns="54"] { --board-columns: 54; }
+.board-canvas[data-columns="55"] { --board-columns: 55; }
+.board-canvas[data-columns="56"] { --board-columns: 56; }
+.board-canvas[data-columns="57"] { --board-columns: 57; }
+.board-canvas[data-columns="58"] { --board-columns: 58; }
+.board-canvas[data-columns="59"] { --board-columns: 59; }
+.board-canvas[data-columns="60"] { --board-columns: 60; }
+.board-canvas[data-columns="61"] { --board-columns: 61; }
+.board-canvas[data-columns="62"] { --board-columns: 62; }
+.board-canvas[data-columns="63"] { --board-columns: 63; }
+.board-canvas[data-columns="64"] { --board-columns: 64; }
+
+
+/* What is not a state, as the title and the lede are not, takes a line of its own across every column, and is no wider than a
+   line of text can be read. */
+.board-canvas > :not(.board-flow) {
+  grid-column: 1 / -1;
+  max-width: 76ch;
 }
 
 .board-intro,
 .board-flow__head {
   position: sticky;
   left: 32px;
-  max-width: 76ch;
 }
 
 .board-intro .lede {
   margin-bottom: 8px;
 }
 
-.board-flow {
-  margin-top: 56px;
-}
-
+/* A note is as wide as a line of text, and not as wide as the frames under it. */
 .board-flow__head {
+  max-width: 76ch;
   margin-bottom: 16px;
 }
 
 .board-flow__note {
+  max-width: 64ch;
   margin-top: 4px;
   color: var(--ub-soft);
 }

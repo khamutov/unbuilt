@@ -103,7 +103,8 @@ It reads `unbuilt.toml` and writes every generated file of every product, and ea
 ```
 
 6. Set each frame's `height` to the height of the window that the frame stands for, such as 800 for a desktop window. Do not measure the screen. When the page is taller than the window, `board.js` makes the frame as tall as the page under `unbuilt serve`, so no frame scrolls, and the caption and the list of screens show the size the frame has. Write the window's size, as `width x height`, in `board-frame__size`.
-7. Run the loop. A new board changes the header of every board, because the header lists the boards.
+7. The states of a board stand in a grid, left to right and then on the next line, with as many columns as the least number whose square is at least the number of states. To change that, set `data-columns` on `<div class="board-canvas">`, as in `<div class="board-canvas" data-columns="6">`, to a whole number from 1 to 64. `1` is a tower of states, and a number as large as the count of states is one line. Do it for a board of states that are taller than they are wide, which fit the window better with more columns.
+8. Run the loop. A new board changes the header of every board, because the header lists the boards.
 
 ## The rules of the check
 
@@ -120,7 +121,7 @@ It reads `unbuilt.toml` and writes every generated file of every product, and ea
 - `[index]` The index lists every component page and every board, and lists nothing else in those sections. Add or fix the link.
 - `[screen]` A screen has no chrome markers, links only the app's stylesheets, holds the ids `pin-light` and `pin-dark`, and links only to other screens or to `#` with a `title`.
 - `[frame]` An iframe sits only on a board, shows a screen, has a `title`, has `data-pin` that matches the `#pin-light` or `#pin-dark` at the end of its `src`, and has a twin in the other theme at the same `width` and `height`.
-- `[board]` A board has `.board` and `.board-canvas`, at least one `section.board-flow` with a unique `id` and an `<h2>` with text, and every screen is shown by a frame on some board.
+- `[board]` A board has `.board` and `.board-canvas`, at least one `section.board-flow` with a unique `id` and an `<h2>` with text, a `data-columns` on the canvas, if it has one, that is a whole number from 1 to 64, and every screen is shown by a frame on some board.
 
 The check holds only what a program can verify. A page that passes still needs a look in a browser.
 

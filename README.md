@@ -7,7 +7,7 @@ A design folder has four layers:
 - **Tokens.** One JSON file in the Design Tokens format names every color, length and text style. `unbuilt generate .` writes the CSS that the pages and the app load.
 - **Components.** One page for each component, drawing every state of it from the tokens.
 - **Screens.** One page for each state of a window of the app, built from the components' markup.
-- **Boards.** One page for each flow, laying its screens out side by side at real widths in both themes. A reviewer pins comments on a board.
+- **Boards.** One page for each flow, laying its screens out in a grid, left to right, at real widths in both themes. A reviewer pins comments on a board.
 
 ## Install
 

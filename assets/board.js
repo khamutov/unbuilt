@@ -18,7 +18,7 @@
   const ROOM = 1100; // the narrowest board that has room for the list of screens and the list of comments side by side
   const TYPING = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="radio"], [type="checkbox"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="color"], [type="file"], [type="image"])';
   const HELP =
-    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], or the arrow keys, step between flows. C adds comments to the screens, and Esc leaves that.";
+    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], and the left and right arrow keys, step through the states in reading order, and the up and down arrow keys go to the state above or below. C adds comments to the screens, and Esc leaves that.";
 
   // The one state of the canvas. A point of the board's layout, in the world, is drawn at (x + wx * zoom, y + wy * zoom)
   // from the top left of the board's box. Everything that moves the view goes through setView or fly, and apply draws it. `fit` is
@@ -194,6 +194,20 @@
     if (flow) goFlow(flow);
   }
 
+  // The state above or below, in the grid as it is laid out: in the next line, the one whose left edge is nearest, which is the one in the
+  // same column unless that line is shorter. A state starts at the top of its line, so the lines are the different tops. They are read when
+  // a key is pressed, and there is nothing beyond the first line or the last.
+  function stepLine(by) {
+    const from = flows[flight ? aim : current];
+    if (!from) return;
+    const tops = [...new Set(flows.map((flow) => flow.section.offsetTop))].sort((a, b) => a - b);
+    const top = tops[tops.indexOf(from.section.offsetTop) + by];
+    if (top === undefined) return;
+    const off = (flow) => Math.abs(flow.section.offsetLeft - from.section.offsetLeft);
+    const line = flows.filter((flow) => flow.section.offsetTop === top);
+    goFlow(line.reduce((a, b) => (off(b) < off(a) ? b : a)));
+  }
+
   // The elements the script adds: the panel of flows and frames at the left, and the toolbar at the top right.
   const make = (tag, className, label = "") => Object.assign(document.createElement(tag), { className, textContent: label });
   function button(className, label, hint, onclick) {
@@ -354,7 +368,7 @@
     if (e.target.closest(OVERLAY) || !panning(e)) return;
     flight = null;
     view.fit = null; // a press that stops a fly leaves the view where it is, and it stays there when a frame grows
-    press ={ id: e.pointerId, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
   });
   addEventListener("pointermove", (e) => {
     if (!press || e.pointerId !== press.id) return;
@@ -402,9 +416,9 @@
     Escape: () => (picker && !picker.menu.hidden ? setBoardsOpen(false, true) : composer ? closeComposer() : mode.drag === "comment" ? setMode(false) : select(0)),
     "[": () => step(-1),
     "]": () => step(1),
-    ArrowUp: () => step(-1),
+    ArrowUp: () => stepLine(-1),
     ArrowLeft: () => step(-1),
-    ArrowDown: () => step(1),
+    ArrowDown: () => stepLine(1),
     ArrowRight: () => step(1),
   };
   addEventListener("keydown", (e) => {
@@ -1094,9 +1108,9 @@
 
   // A change to the layout under the view, as a frame that grows is, must not move what a person looks at. The place under the middle of
   // the free window is held to the nearest head or frame, and whatever shifts that element pans the view the other way. It does not matter
-  // whether the frame that grew is above that element or to its left, as the element is read in both directions. A view that rests at a
-  // fit is fitted again to what it fitted, so that a row stays whole in the window while its frames load. Only the heads and the frames
-  // are read, and only when a frame has changed.
+  // whether the frame that grew is in a line above that element, or in its own line, where it makes the line taller and moves the lines
+  // below it, as the element is read in both directions. A view that rests at a fit is fitted again to what it fitted, so that a row stays
+  // whole in the window while its frames load. Only the heads and the frames are read, and only when a frame has changed.
   function steady(change) {
     const a = free();
     const m = toWorld({ x: a.left + a.width / 2, y: a.height / 2 });

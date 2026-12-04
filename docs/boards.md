@@ -56,7 +56,7 @@ A board links `../tokens.css`, `../themes.css`, `../site.css` and `../board.css`
 
 | Part | What reads it |
 |---|---|
-| `.board`, and one `.board-canvas` in it | The check, and `board.js`, which moves and scales the canvas. |
+| `.board`, and one `.board-canvas` in it | The check, and `board.js`, which moves and scales the canvas. `board.css` lays the states of the board out in it, as [the layout of a board](#the-layout-of-a-board) says. |
 | `section.board-flow` with an `id` | A row, which is one state of a flow. The check wants a unique `id`. `board.js` flies to it from the address, and a comment names it. |
 | The first `h1` of the page | The name of the board in the list of boards. A board with no `h1` is named by its file. See [moving between boards](#moving-between-boards). |
 | The `h2` of a row | The check wants text in it. The list of screens shows it. |
@@ -66,6 +66,23 @@ A board links `../tokens.css`, `../themes.css`, `../site.css` and `../board.css`
 | `iframe` with `data-pin`, `src`, `title`, `width` and `height` | The check holds it to [the rule `frame`](check.md#frame). The `width` is the width of the window, and the `height` is the height of the window and the least height of the frame, as [the height of a frame](#the-height-of-a-frame) says. The comment check matches a comment's frame by `src`, `width` and `data-pin`. |
 
 A board is listed in the `<section id="screens">` of the product's index, and every screen is shown by a frame on some board. See [the rule `board`](check.md#board).
+
+## The layout of a board
+
+The states of a board read like the words of a text: left to right, and onto the next line when a line is full. A whole board comes out about as wide as it is tall, as a window is, so **Fit** shows every state as large as the window allows, and a person reads the states across and then down. This is CSS in `board.css`, so a board without `board.js` has it too.
+
+- **A state.** A `section.board-flow` is as wide as its frames. Inside it nothing changes: the head with its `h2` and its note on top, and the frames side by side under it. The note is no wider than a line of text can be read, whatever the width of the frames.
+- **The grid.** The canvas is a grid. The states fill it in the order of the page, and each starts at the top of its line. A line is as tall as its tallest state, and a column is as wide as its widest.
+- **The columns.** There are as many as the least number N whose square is at least the number of states. A board of 1 state has 1 column, 2 to 4 states have 2, 5 to 9 have 3, 10 to 16 have 4, 17 to 25 have 5, and so on up to 8 columns at 50 states. A script counts nothing: CSS counts the states with selectors that read how many `.board-flow` elements the canvas holds. A title or a lede in the canvas is not counted.
+- **`data-columns`.** An author sets the number with `data-columns="N"` on `.board-canvas`, a whole number from 1 to 64. `1` is a tower, one state under another. A number as large as the count of states puts every state in one line. The rule [`board`](check.md#board) refuses any other value, as the stylesheet has a rule for each of those numbers and no other.
+- **What is not a state.** Anything in the canvas that is not a `section.board-flow`, such as the `h1` and the lede in `.board-intro`, takes a line of its own across every column, and is no wider than a line of text can be read.
+- **The gaps.** The space between columns and between lines is 144 pixels, which is more than four times the 32 pixels between the frames of one state and nine times the 16 pixels between a head and its frames. So the frames of one state read as a group, and a head is under the frames of its own line and not of the line above.
+
+```html
+<div class="board-canvas" data-columns="3">
+```
+
+The default suits states about as wide as they are tall, such as a wide window with a phone beside it. A state of one tall frame is narrower than it is tall, and a board of them fits the window better with more columns than the default. Set `data-columns` for such a board.
 
 ## Why a frame is an iframe drawn twice
 
@@ -104,7 +121,7 @@ The list is part of the header, so it sits between the chrome markers and `gener
 - **Without the script.** The list is a quiet row of links under the header. It works from a file, too.
 - **With the script.** `board.js` takes the list out of the page and puts a picker at the top of the list of screens: a button with the name of this board. A click on it, or Enter, opens the links to every board under it, and a second click or Esc closes it. The current board is marked, and a click on it only closes the list. A choice is an ordinary navigation to the board's page, so Back returns. The arrow keys move between the links, and a click elsewhere or Tab out of the list closes it. The picker is hidden while the list of screens is closed. The list of screens comes before the canvas in the page, so Tab reaches the picker before the frames.
 
-The Theme and the Zoom choice do not carry over to the other board. Each board opens with the System theme and at the zoom that fits its width.
+The Theme and the Zoom choice do not carry over to the other board. Each board opens with the System theme and fitted to the window.
 
 ## What board.js adds
 
@@ -114,7 +131,7 @@ The Theme and the Zoom choice do not carry over to the other board. Each board o
 
 The script makes `.board` a window and `.board-canvas` one surface in it, which a transform pans and zooms. Nothing stops at an edge. The captions scale with the frames, and a screen keeps its window at any zoom, because the iframe is scaled and not resized. The zoom runs from 5% to 400%. While the script runs, a frame takes no pointer, so a drag over a frame pans the board. **Open full window** is the way to click inside a screen.
 
-The grid of the ground belongs to the surface. A cell is 24 layout pixels, so it is drawn at 24 times the zoom on the screen, and the grid moves with the pan, so a line stays under the same place of a frame at every zoom. A line is one screen pixel wide at every zoom. The lines fade as the cells get small, from full strength at a cell of 16 screen pixels (a zoom of about 67%) to none at 8 (about 33%), so a board that is fitted whole has a plain ground. The script writes the view into three custom properties of `.board`, `--board-pan-x`, `--board-pan-y` and `--board-scale`, and `board.css` draws the grid and its fade from them.
+The grid lines of the ground belong to the surface. A cell is 24 layout pixels, so it is drawn at 24 times the zoom on the screen, and the lines move with the pan, so a line stays under the same place of a frame at every zoom. A line is one screen pixel wide at every zoom. The lines fade as the cells get small, from full strength at a cell of 16 screen pixels (a zoom of about 67%) to none at 8 (about 33%), so a board that is fitted whole has a plain ground. The script writes the view into three custom properties of `.board`, `--board-pan-x`, `--board-pan-y` and `--board-scale`, and `board.css` draws the lines and their fade from them.
 
 ### Gestures
 
@@ -128,8 +145,9 @@ The grid of the ground belongs to the surface. A cell is 24 layout pixels, so it
 | `+` or `=`, and `-` | Zooms in and out by a factor of 1.25, about the middle of the board. |
 | `0` | Sets the zoom to 100%, about the middle of the board. |
 | `1` | Fits the whole board in the window. |
-| `[`, `ArrowUp` or `ArrowLeft` | Flies to the row before. |
-| `]`, `ArrowDown` or `ArrowRight` | Flies to the row after. |
+| `[` or `ArrowLeft` | Flies to the state before, in reading order. |
+| `]` or `ArrowRight` | Flies to the state after, in reading order. |
+| `ArrowUp` or `ArrowDown` | Flies to the state above or below, in the next line up or down: the one in the same column, or the nearest if that line is shorter. Nothing happens beyond the first line or the last. In a tower, they step as `[` and `]` do. |
 | `C` | Turns comment mode on or off. See [review comments](comments.md#what-a-board-shows). |
 | `Esc` | Closes the list of boards if it is open. Otherwise it drops an open comment form. If there is none, it leaves comment mode. If comment mode is off, it closes the open comment. |
 
@@ -143,7 +161,7 @@ The `height` of an iframe is the height of the window that the frame stands for,
 - **When.** When an iframe has loaded, when a change to a screen draws a frame again, and when a frame first shows after its theme was not in force. An iframe that is not shown has no layout to measure, so until then it stands at the height of the iframe of the other theme. There is no observer. A frame is measured once for each load of its screen.
 - **How.** The page is measured with the iframe at the height that was written and with its scrollbar off. So a rule such as `100vh` cannot chase the frame, and a scrollbar cannot make lines wrap that do not wrap once the frame is tall enough. The script then looks once more at the frame's new height, and grows it again if the page is still taller. A load takes at most two looks. A browser that ignores the scrollbar switch measures the page with its scrollbar, and the frame comes out taller than its page and never shorter.
 - **The size.** The size in the caption, `.board-frame__size`, and in the list of screens is the size the frame has now, such as `1280 x 1420`. The markup keeps what the author wrote, and the caption shows that again while the frame stands at the height that was written.
-- **The view stays.** Frames load as they come near the view, so a frame can grow while a person looks at another part of the board. The board keeps the place under the middle of the free part of the window where it is. It reads the nearest row title or frame before the change and after it, and pans the view by what that element moved, whether the frame that grew is above it or beside it. A view that was fitted, by an address, a click in the list, **Fit** or a key, and has not moved since, is fitted again to the same row, frame or board, so that a row stays whole in the window while its frames load. A pan, a zoom or a press on the board ends that.
+- **The view stays.** Frames load as they come near the view, so a frame can grow while a person looks at another part of the board. The board keeps the place under the middle of the free part of the window where it is. It reads the nearest row title or frame before the change and after it, and pans the view by what that element moved, whether the frame that grew is above it, so that a line below it moves down, or is in its line and makes the line taller. A view that was fitted, by an address, a click in the list, **Fit** or a key, and has not moved since, is fitted again to the same row, frame or board, so that a row stays whole in the window while its frames load. A pan, a zoom or a press on the board ends that.
 - **Pins.** A pin is measured from the corner of the frame in the screen's own pixels, so a frame that grows downward does not move it.
 
 ### The list of screens
@@ -156,7 +174,7 @@ The toolbar at the top right of the board has buttons to zoom out and in, the zo
 
 ### Links to a row
 
-An address that ends in the `id` of a row, such as `boards/month.html#month-empty`, opens the board fitted to that row. With no fragment, the board opens at the top, as wide as the window allows, at no less than 50% and no more than 100%. A click on a row or a frame in the list writes the row's `id` into the address with `history.replaceState`, so the address is a link to where the person is. A change of the fragment while the board is open flies to the row. A pan or a zoom does not change the address. An address that ends in `#comment-<id>` opens [a comment](comments.md#what-a-board-shows).
+An address that ends in the `id` of a row, such as `boards/month.html#month-empty`, opens the board fitted to that row. With no fragment, the board opens at the top, as wide as the window allows, at no less than 50% and no more than 100%, so a board of many states opens on its first at a size that reads, and **Fit** shows all of them. A click on a row or a frame in the list writes the row's `id` into the address with `history.replaceState`, so the address is a link to where the person is. A change of the fragment while the board is open flies to the row. A pan or a zoom does not change the address. An address that ends in `#comment-<id>` opens [a comment](comments.md#what-a-board-shows).
 
 ### When a file changes
 
@@ -179,4 +197,4 @@ A server run with `--no-reload` announces nothing, and a board opened from disk 
 
 ## A board without the script
 
-With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, and its grid is a fixed 24 pixels that scrolls with the content. The Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. A frame has the `height` that was written, and scrolls inside when its screen is taller. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing. The list of boards is a row of links under the header.
+With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, with the states in their grid, and its ground is a fixed 24 pixels that scrolls with the content. The Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. A frame has the `height` that was written, and scrolls inside when its screen is taller. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing. The list of boards is a row of links under the header.

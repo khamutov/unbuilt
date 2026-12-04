@@ -1462,6 +1462,47 @@ mod boards {
     }
 
     #[test]
+    fn a_canvas_may_say_how_many_columns_its_flows_stand_in() {
+        for columns in ["1", "3", "64"] {
+            changed_screens(
+                B,
+                r#"<div class="board-canvas">"#,
+                &format!(r#"<div class="board-canvas" data-columns="{columns}">"#),
+            )
+            .is_clean();
+        }
+    }
+
+    #[test]
+    fn a_number_of_columns_that_the_stylesheet_has_no_rule_for_is_refused_with_its_line() {
+        for columns in ["0", "65", "300", "three", "", " 3", "03", "+3", "2.5", "-1"] {
+            let fixture = changed_screens(
+                B,
+                r#"<div class="board-canvas">"#,
+                &format!(r#"<div class="board-canvas" data-columns="{columns}">"#),
+            );
+            let found = fixture.only(Rule::Board, "data-columns");
+            assert_eq!(found.line, 3, "{columns:?}");
+            assert_eq!(
+                found.message,
+                format!(
+                    "data-columns is the number of columns of the canvas, a whole number from 1 to 64 such as \"3\", and \"{columns}\" is not one"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn data_columns_on_an_element_that_is_not_the_canvas_is_no_concern_of_the_board_rule() {
+        changed_screens(
+            B,
+            r#"<section class="board-flow" id="s">"#,
+            r#"<section class="board-flow" id="s" data-columns="nine">"#,
+        )
+        .is_clean();
+    }
+
+    #[test]
     fn a_board_without_a_flow_is_refused() {
         let fixture = changed_screens(
             B,
