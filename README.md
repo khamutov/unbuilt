@@ -91,6 +91,10 @@ Before you work in the design folder, run `unbuilt guide` and follow it.
 - [The selected element](docs/selection.md) describes the click that selects an element, the endpoint that holds it, and `unbuilt selection`.
 - [How-to guides](docs/how-to.md) start a design folder, add a component or a screen, change a token, and act on comments or on a selected element.
 
+## Tests
+
+`cargo test` also runs the board, `board.js` and `board.css` as `unbuilt serve` sends them, in a headless Chrome or Chromium that it finds by the path in `UNBUILT_CHROME` or in the usual places of macOS and Linux. Without one, each browser test prints a line that starts with `SKIP` and passes, unless `UNBUILT_BROWSER=required` is set, as CI sets it.
+
 ## License
 
 ISC. See [LICENSE](LICENSE).
