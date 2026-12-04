@@ -1,8 +1,9 @@
 //! The command line: `unbuilt init` starts a product from the example, `unbuilt generate` writes the
 //! files that come from the token sources, `unbuilt check` holds the pages and stylesheets to
 //! their rules, `unbuilt serve` serves the folder, and `unbuilt comments ...` lists the comments of
-//! the boards, answers them and checks the files, and `unbuilt guide` prints the instructions for
-//! a coding agent. Every command writes its answer to the writers it is given, so the whole of it
+//! the boards, answers them and checks the files, `unbuilt selection` prints the element that a
+//! reviewer has selected on a board, and `unbuilt guide` prints the instructions for a coding
+//! agent. Every command writes its answer to the writers it is given, so the whole of it
 //! runs in a test without a process.
 
 use crate::check::{Problem, TAG, check, locate};
@@ -14,6 +15,7 @@ use crate::lint;
 use crate::names::{BoardName, ProductName};
 use crate::paths::{Design, Found, Place};
 use crate::resolve::{How, Resolved, Unresolved, resolve_comment};
+use crate::selection::{self, AskError, Chosen, Selection};
 use crate::server::Server;
 use crate::settings;
 use crate::stamp::Stamp;
@@ -24,6 +26,11 @@ use serde::Serialize;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+/// The port that `serve` listens on and `selection` asks, when none is given.
+const DEFAULT_PORT: u16 = 8765;
+/// The lines of an element's markup that `selection` prints before it cuts the rest.
+const MARKUP_LINES: usize = 40;
 
 #[derive(Parser)]
 #[command(name = "unbuilt", version, about = "The tool of the design folder", long_about = None)]
@@ -104,7 +111,7 @@ enum Command {
         /// The design folder.
         dir: PathBuf,
         /// The port to listen on.
-        #[arg(default_value_t = 8765)]
+        #[arg(default_value_t = DEFAULT_PORT)]
         port: u16,
         /// Serve each file as it is on disk. Open pages do not follow changes to the folder.
         #[arg(long)]
@@ -114,6 +121,25 @@ enum Command {
     Comments {
         #[command(subcommand)]
         command: CommentsCommand,
+    },
+    /// Print the element that a reviewer has selected on a board, where it is in the source.
+    ///
+    /// A reviewer selects an element by clicking it on a board that `unbuilt serve` serves. This
+    /// asks that server, on 127.0.0.1, which element is selected, and prints the screen file with
+    /// the line and column of the element, the board, the flow, the width and the theme it was
+    /// selected in, its selector and text, and its own markup from its start tag to its end tag,
+    /// cut after 40 lines. With nothing selected it says so and exits 0. It exits 1 when no
+    /// server answers on the port, when what answers is not `unbuilt serve`, and when the server
+    /// serves another folder than DIR, so that it never reports the selection of another project.
+    Selection {
+        /// The design folder that the server serves.
+        dir: PathBuf,
+        /// The port that `unbuilt serve` listens on.
+        #[arg(default_value_t = DEFAULT_PORT)]
+        port: u16,
+        /// Print the selection as one JSON object, or `null` when nothing is selected.
+        #[arg(long)]
+        json: bool,
     },
     /// Print the instructions for a coding agent that works in a design folder.
     Guide,
@@ -220,6 +246,7 @@ where
             no_reload,
         } => serve(&dir, port, !no_reload, out, err),
         Command::Comments { command } => comments(command, out, err),
+        Command::Selection { dir, port, json } => selected(&dir, port, json, out, err),
         Command::Guide => {
             write!(out, "{}", crate::guide::TEXT).ok();
             0
@@ -761,22 +788,30 @@ enum Source {
 impl Source {
     fn of(resolved: &Result<Resolved, Unresolved>) -> Option<Source> {
         match resolved {
-            Ok(found) => Some(Source::Found {
-                file: found.file.clone(),
-                line: found.line,
-                column: found.column,
-                how: match found.how {
-                    How::AtItsPlace => "at_its_place",
-                    How::Shifted { .. } => "shifted",
-                    How::ByText { .. } => "by_text",
-                    How::Reworded => "reworded",
-                },
-                note: how_note(found.how),
-            }),
+            Ok(found) => Some(Source::found(found)),
             Err(Unresolved::OnTheBoard) => None,
-            Err(other) => Some(Source::NotFound {
-                error: other.to_string(),
-            }),
+            Err(other) => Some(Source::not_found(other)),
+        }
+    }
+
+    fn found(found: &Resolved) -> Source {
+        Source::Found {
+            file: found.file.clone(),
+            line: found.line,
+            column: found.column,
+            how: match found.how {
+                How::AtItsPlace => "at_its_place",
+                How::Shifted { .. } => "shifted",
+                How::ByText { .. } => "by_text",
+                How::Reworded => "reworded",
+            },
+            note: how_note(found.how),
+        }
+    }
+
+    fn not_found(why: &Unresolved) -> Source {
+        Source::NotFound {
+            error: why.to_string(),
         }
     }
 }
@@ -1202,6 +1237,196 @@ fn describe(
                 text.next().unwrap_or_default()
             ));
             lines.extend(text.map(|l| format!("      {l}")));
+        }
+    }
+    lines.join("\n")
+}
+
+/// Prints the element that the reviewer selected, with where it is in its screen's source. Exits 0
+/// when the server answered, with a selection or with none, 1 when it could not be asked, and 2
+/// when the folder is not one.
+fn selected(dir: &Path, port: u16, json: bool, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let Ok(design) = Design::open(dir) else {
+        writeln!(err, "error: {} is not a folder", dir.display()).ok();
+        return 2;
+    };
+    let chosen = match selection::ask(&design, port) {
+        Ok(chosen) => chosen,
+        Err(error) => {
+            writeln!(err, "error: {}", ask_message(&error, dir, port)).ok();
+            return 1;
+        }
+    };
+    match (chosen, json) {
+        (None, true) => {
+            writeln!(out, "null").ok();
+        }
+        (None, false) => {
+            writeln!(
+                out,
+                "Nothing is selected on 127.0.0.1:{port}. A reviewer selects an element by \
+                 clicking it on a board."
+            )
+            .ok();
+        }
+        (Some(chosen), true) => match serde_json::to_string_pretty(&Printed::of(dir, &chosen)) {
+            Ok(text) => {
+                writeln!(out, "{text}").ok();
+            }
+            Err(_) => return 1,
+        },
+        (Some(chosen), false) => {
+            writeln!(out, "{}", describe_chosen(dir, &chosen)).ok();
+        }
+    }
+    0
+}
+
+/// Why the server could not be asked, and what to run.
+fn ask_message(error: &AskError, dir: &Path, port: u16) -> String {
+    let serve = format!(
+        "{} serve {} {port}",
+        tool_command(),
+        quote(&dir.display().to_string())
+    );
+    match error {
+        AskError::NoServer { .. } => format!(
+            "{error}. Start the server with `{serve}`, open a board, and select an element."
+        ),
+        AskError::NotUnbuilt { .. } => format!(
+            "{error}. Start the server of this folder with `{serve}`, or give the port of the one \
+             that runs."
+        ),
+        AskError::OtherFolder { .. } => format!(
+            "{error}. Start the server of this folder with `{serve}`, or give the port of the one \
+             that serves it."
+        ),
+    }
+}
+
+/// The selection as `--json` prints it: the selection's own keys, then where its files are, where
+/// the element is, and its markup.
+#[derive(Serialize)]
+struct Printed<'a> {
+    #[serde(flatten)]
+    selection: &'a Selection,
+    /// Paths from the folder the command runs in. `source.file` is from the design folder, as in
+    /// the comment listing.
+    board_file: String,
+    screen_file: String,
+    source: Source,
+    /// `null` when the element could not be found.
+    markup: Option<Markup<'a>>,
+}
+
+#[derive(Serialize)]
+struct Markup<'a> {
+    /// The first lines of the element's markup, as the file writes it.
+    text: &'a str,
+    first_line: usize,
+    last_line: usize,
+    /// How many lines after `text` are left out.
+    omitted_lines: usize,
+}
+
+impl<'a> Printed<'a> {
+    fn of(dir: &Path, chosen: &'a Chosen) -> Printed<'a> {
+        let s = &chosen.selection;
+        let (source, markup) = match &chosen.element {
+            Ok(found) => {
+                let excerpt = found.excerpt(MARKUP_LINES);
+                (
+                    Source::found(found),
+                    Some(Markup {
+                        text: excerpt.text,
+                        first_line: found.line,
+                        last_line: found.end_line(),
+                        omitted_lines: excerpt.omitted,
+                    }),
+                )
+            }
+            Err(why) => (Source::not_found(why), None),
+        };
+        Printed {
+            selection: s,
+            board_file: board_file(dir, s),
+            screen_file: screen_file(dir, s),
+            source,
+            markup,
+        }
+    }
+}
+
+fn board_file(dir: &Path, s: &Selection) -> String {
+    shown_path(
+        dir,
+        &[s.product.as_str(), "boards", &format!("{}.html", s.board)],
+    )
+}
+
+fn screen_file(dir: &Path, s: &Selection) -> String {
+    shown_path(dir, &[s.product.as_str(), "screens", s.screen.as_str()])
+}
+
+/// The selection in words that need no other file to be understood, in the rows of the comment
+/// listing, with the element's markup under them.
+fn describe_chosen(dir: &Path, chosen: &Chosen) -> String {
+    let s = &chosen.selection;
+    let mut rows: Vec<(&str, String)> = vec![
+        ("board file", board_file(dir, s)),
+        ("flow", s.flow.to_string()),
+        ("screen file", screen_file(dir, s)),
+        (
+            "frame",
+            format!("{} px wide, {} theme", s.width.get(), s.theme),
+        ),
+        ("target", s.target.as_str().to_owned()),
+    ];
+    if !s.target_text.as_str().is_empty() {
+        rows.push(("target text", s.target_text.as_str().to_owned()));
+    }
+    if let Some(place) = s.nth {
+        rows.push((
+            "which",
+            format!(
+                "number {} of the {} elements that the target matches",
+                place.nth(),
+                place.of()
+            ),
+        ));
+    }
+    let mut note = None;
+    match &chosen.element {
+        Ok(found) => {
+            let path = shown_path(dir, &found.file.split('/').collect::<Vec<_>>());
+            rows.push((
+                "element at",
+                format!("{path}:{}:{}", found.line, found.column),
+            ));
+            note = how_note(found.how);
+        }
+        Err(other) => rows.push(("element at", format!("not found: {other}"))),
+    }
+    let mut lines = vec![format!("{}/{}  selected element", s.product, s.board)];
+    for (label, value) in &rows {
+        lines.push(format!("  {:<13}{value}", format!("{label}:")));
+        if *label == "element at"
+            && let Some(note) = note.take()
+        {
+            lines.push(format!("  {:<13}{note}", ""));
+        }
+    }
+    if let Ok(found) = &chosen.element {
+        let excerpt = found.excerpt(MARKUP_LINES);
+        lines.push("  markup:".to_owned());
+        lines.extend(excerpt.text.split('\n').map(|l| format!("    {l}")));
+        if excerpt.omitted > 0 {
+            lines.push(format!(
+                "    [cut: {} more line{} down to line {} of the file]",
+                excerpt.omitted,
+                plural(excerpt.omitted),
+                found.end_line()
+            ));
         }
     }
     lines.join("\n")

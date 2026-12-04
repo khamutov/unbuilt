@@ -1,7 +1,8 @@
 //! The element a reviewer has selected on a board. A click on an element of a screen selects it, the
 //! board tells the server of `unbuilt serve`, the server keeps the latest selection in memory, and
 //! a coding agent asks for it. This module is the one owner of what a selection is and how it is
-//! read and written. It touches no disk and no network.
+//! read and written, and how an agent asks the server for it and finds the element in the screen's
+//! source. Nothing here prints.
 //!
 //! A selection names an element the way a comment does: the board, the flow, the screen, the width
 //! and the theme of the frame it is in, and the short selector, the text and the place among the
@@ -10,9 +11,16 @@
 
 use crate::comments::{Nth, Snippet, Target, TargetText, Theme, Width};
 use crate::names::{BoardName, FlowId, ProductName, ScreenFile};
+use crate::paths::Design;
 use crate::refusal::Refusal;
+use crate::resolve::{Pointed, Resolved, Unresolved, resolve};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
+use std::fmt;
+use std::fs;
+use std::path::PathBuf;
+
+mod client;
 
 /// The address that answers and takes a selection.
 pub const PATH: &str = "/__selection";
@@ -132,6 +140,109 @@ pub struct Held<'a> {
     pub unbuilt: &'a str,
     pub folder: &'a str,
     pub selection: Option<&'a Selection>,
+}
+
+/// The selection that the server of `design` on `port` holds, and the element it names in the
+/// source of its screen. `None` is a server that holds none.
+///
+/// The server must be the one that serves `design`: a server of another folder answers with its
+/// selection too, and acting on that would be acting on another project.
+pub fn ask(design: &Design, port: u16) -> Result<Option<Chosen>, AskError> {
+    let reply = client::get(port, PATH).map_err(|failure| match failure {
+        client::Failure::Nobody(error) => AskError::NoServer {
+            port,
+            reason: error.to_string(),
+        },
+        client::Failure::NotHttp => AskError::NotUnbuilt { port },
+    })?;
+    let heard = (reply.status == 200)
+        .then(|| serde_json::from_slice::<Heard>(&reply.body).ok())
+        .flatten()
+        .ok_or(AskError::NotUnbuilt { port })?;
+    let serves = fs::canonicalize(&heard.folder).unwrap_or_else(|_| heard.folder.clone());
+    if serves != design.root() {
+        return Err(AskError::OtherFolder {
+            port,
+            serves: heard.folder,
+            asked: design.root().to_path_buf(),
+        });
+    }
+    let Some(value) = heard.selection else {
+        return Ok(None);
+    };
+    let selection = Selection::from_value(value).map_err(|_| AskError::NotUnbuilt { port })?;
+    let element = resolve(
+        design,
+        &selection.product,
+        &selection.screen,
+        Pointed {
+            selector: selection.target.as_str(),
+            text: selection.target_text.as_str(),
+            nth: selection.nth,
+        },
+    );
+    Ok(Some(Chosen { selection, element }))
+}
+
+/// What a reviewer selected, and where it is in the source of its screen, or why it cannot be
+/// found there. A selection whose element is gone is still a selection: the reviewer said which
+/// one they meant, and the caller may say that the page has changed since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    pub selection: Selection,
+    pub element: Result<Resolved, Unresolved>,
+}
+
+/// Why the server could not be asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskError {
+    /// Nothing answers on the port.
+    NoServer { port: u16, reason: String },
+    /// Something answers that is not the server of `unbuilt serve`, or is one that does not hold a
+    /// selection in the form this release reads.
+    NotUnbuilt { port: u16 },
+    /// The server of `unbuilt serve` on the port serves another folder than the one asked about.
+    OtherFolder {
+        port: u16,
+        serves: PathBuf,
+        asked: PathBuf,
+    },
+}
+
+impl fmt::Display for AskError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AskError::NoServer { port, reason } => {
+                write!(f, "nothing answers on 127.0.0.1:{port} ({reason})")
+            }
+            AskError::NotUnbuilt { port } => write!(
+                f,
+                "what answers on 127.0.0.1:{port} is not `unbuilt serve` of this release"
+            ),
+            AskError::OtherFolder {
+                port,
+                serves,
+                asked,
+            } => write!(
+                f,
+                "the server on 127.0.0.1:{port} serves {}, not {}, so its selection is not read",
+                serves.display(),
+                asked.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for AskError {}
+
+/// The answer of the server, as [`Held`] writes it.
+#[derive(Deserialize)]
+struct Heard {
+    /// Only a server of `unbuilt serve` says which release it is, so having it is how one is known.
+    #[serde(rename = "unbuilt")]
+    _release: String,
+    folder: PathBuf,
+    selection: Option<Value>,
 }
 
 #[cfg(test)]

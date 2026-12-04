@@ -1,15 +1,19 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 //! What `unbuilt serve` does with the element a reviewer has selected: the endpoint that the board
-//! tells and that an agent reads.
+//! tells, and `unbuilt selection`, which an agent runs to read it from the server and find the
+//! element in the screen's source. The command is run against a server that the test starts, on
+//! the month screen of the example, which a test edits the way a design changes after a click.
 
 mod common;
 
-use common::{Tree, snapshot, tree};
+use common::{Tree, copy_tree, snapshot, tree};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::time::Duration;
+use unbuilt::cli::run;
 use unbuilt::paths::Design;
 use unbuilt::server::{Running, Server};
 
@@ -467,4 +471,498 @@ fn a_long_target_and_text_are_cut_to_the_limits_of_a_comment() {
     let held = read(port).selection();
     assert_eq!(held["target"].as_str().unwrap().chars().count(), 200);
     assert_eq!(held["target_text"].as_str().unwrap().chars().count(), 120);
+}
+
+// --- the command ---
+
+struct Ran {
+    code: u8,
+    out: String,
+    err: String,
+}
+
+fn design(args: &[&str]) -> Ran {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let argv = std::iter::once("unbuilt").chain(args.iter().copied());
+    let code = run(argv, &mut out, &mut err);
+    Ran {
+        code,
+        out: String::from_utf8(out).unwrap(),
+        err: String::from_utf8(err).unwrap(),
+    }
+}
+
+const MONTH: &str = "almanac/screens/month-notes.html";
+const LINK: &str = r#"<a class="al-day__action"#;
+
+/// The example, copied, as the design folder of a tree.
+fn almanac() -> Tree {
+    let tree = Tree {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    copy_tree(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples"),
+        &tree.path(),
+    );
+    tree
+}
+
+fn root(tree: &Tree) -> String {
+    tree.path().to_str().unwrap().to_owned()
+}
+
+/// What the board sends for the click on the fourth day's link of the month screen: the fourth of
+/// the ten links that `a.al-day__action` matches.
+fn fourth_link() -> Value {
+    json!({
+        "product": "almanac",
+        "board": "month",
+        "flow": "month-notes",
+        "screen": "month-notes.html",
+        "width": 1280,
+        "theme": "dark",
+        "target": "a.al-day__action",
+        "target_text": "Write",
+        "target_nth": 4,
+        "target_of": 10,
+    })
+}
+
+/// The lines (counted from 1) of the screen that hold `needle`.
+fn lines_with(tree: &Tree, needle: &str) -> Vec<usize> {
+    tree.read(MONTH)
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains(needle))
+        .map(|(at, _)| at + 1)
+        .collect()
+}
+
+/// Lines `from` to `to` of the screen, counted from 1, and what is on the first from `column`.
+fn markup(tree: &Tree, from: usize, to: usize, column: usize) -> Vec<String> {
+    let text = tree.read(MONTH);
+    let mut lines: Vec<String> = text
+        .lines()
+        .take(to)
+        .skip(from - 1)
+        .map(str::to_owned)
+        .collect();
+    lines[0] = lines[0].chars().skip(column - 1).collect();
+    let last = lines.len() - 1;
+    let end = lines[last].find("</li>").map(|at| at + "</li>".len());
+    if let Some(end) = end.filter(|_| to > from) {
+        lines[last].truncate(end);
+    }
+    lines
+}
+
+fn selection_of(tree: &Tree) -> String {
+    let server = start(tree);
+    put(server.port(), &fourth_link());
+    let ran = design(&["selection", &root(tree), &server.port().to_string()]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    ran.out
+}
+
+#[test]
+fn the_selected_link_is_named_by_its_file_its_line_and_column_and_its_own_markup() {
+    let tree = almanac();
+    let links = lines_with(&tree, LINK);
+    assert_eq!(links.len(), 10, "the month screen has ten of them");
+    let (line, column) = (links[3], 86);
+    let server = start(&tree);
+    put(server.port(), &fourth_link());
+
+    let ran = design(&["selection", &root(&tree), &server.port().to_string()]);
+
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert_eq!(ran.err, "");
+    let root = root(&tree);
+    assert_eq!(
+        ran.out,
+        format!(
+            "almanac/month  selected element\n\
+             \x20 board file:  {root}/almanac/boards/month.html\n\
+             \x20 flow:        month-notes\n\
+             \x20 screen file: {root}/{MONTH}\n\
+             \x20 frame:       1280 px wide, dark theme\n\
+             \x20 target:      a.al-day__action\n\
+             \x20 target text: Write\n\
+             \x20 which:       number 4 of the 10 elements that the target matches\n\
+             \x20 element at:  {root}/{MONTH}:{line}:{column}\n\
+             \x20 markup:\n\
+             \x20   <a class=\"al-day__action text-label-m\" href=\"#\" title=\"Not drawn yet\">Write</a>\n"
+        )
+    );
+    assert!(
+        tree.read(MONTH)
+            .lines()
+            .nth(line - 1)
+            .unwrap()
+            .chars()
+            .skip(column - 1)
+            .collect::<String>()
+            .starts_with("<a class=\"al-day__action text-label-m\" href=\"#\" title=\"Not drawn yet\">Write</a>"),
+        "the line and the column are where the markup starts"
+    );
+}
+
+#[test]
+fn with_json_the_same_is_one_object() {
+    let tree = almanac();
+    let server = start(&tree);
+    put(server.port(), &fourth_link());
+    let ran = design(&[
+        "selection",
+        &root(&tree),
+        &server.port().to_string(),
+        "--json",
+    ]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let root = root(&tree);
+    let mut expected = fourth_link();
+    expected["board_file"] = json!(format!("{root}/almanac/boards/month.html"));
+    expected["screen_file"] = json!(format!("{root}/{MONTH}"));
+    expected["source"] = json!({
+        "file": MONTH,
+        "line": lines_with(&tree, LINK)[3],
+        "column": 86,
+        "how": "at_its_place",
+        "note": null,
+    });
+    expected["markup"] = json!({
+        "text": r##"<a class="al-day__action text-label-m" href="#" title="Not drawn yet">Write</a>"##,
+        "first_line": lines_with(&tree, LINK)[3],
+        "last_line": lines_with(&tree, LINK)[3],
+        "omitted_lines": 0,
+    });
+    let printed: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(printed, expected);
+}
+
+#[test]
+fn an_element_of_many_lines_is_printed_whole_from_its_start_tag_to_its_end_tag() {
+    let tree = almanac();
+    let server = start(&tree);
+    let mut body = fourth_link();
+    body["target"] = json!("li.al-day.al-day--late");
+    body["target_text"] = json!("4 Thu No note. It was due. Late Write");
+    body["target_nth"] = json!(1);
+    body["target_of"] = json!(2);
+    put(server.port(), &body);
+
+    let ran = design(&["selection", &root(&tree), &server.port().to_string()]);
+
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let from = lines_with(&tree, r#"<li class="al-day al-day--late">"#)[0];
+    let expected = markup(&tree, from, from + 4, 1);
+    assert_eq!(expected.len(), 5);
+    let shown: Vec<&str> = ran
+        .out
+        .lines()
+        .skip_while(|l| *l != "  markup:")
+        .skip(1)
+        .collect();
+    assert_eq!(
+        shown,
+        expected
+            .iter()
+            .map(|l| format!("    {l}"))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        ran.out.contains(&format!("{MONTH}:{from}:1\n")),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn a_markup_of_more_than_forty_lines_is_cut_with_a_mark_that_says_how_much() {
+    let tree = almanac();
+    let server = start(&tree);
+    let mut body = fourth_link();
+    body["target"] = json!("html > body");
+    body["target_text"] = json!("");
+    body["target_nth"] = json!(1);
+    body["target_of"] = json!(1);
+    put(server.port(), &body);
+
+    let ran = design(&["selection", &root(&tree), &server.port().to_string()]);
+
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let first = lines_with(&tree, "<body")[0];
+    let last = lines_with(&tree, "</body>")[0];
+    let total = last - first + 1;
+    assert!(total > 40, "the body of the month screen is {total} lines");
+    let shown: Vec<&str> = ran
+        .out
+        .lines()
+        .skip_while(|l| *l != "  markup:")
+        .skip(1)
+        .collect();
+    assert_eq!(shown.len(), 41, "forty lines and the mark");
+    assert_eq!(
+        shown[40],
+        format!(
+            "    [cut: {} more lines down to line {last} of the file]",
+            total - 40
+        )
+    );
+    assert_eq!(
+        shown[0],
+        format!(
+            "    {}",
+            tree.read(MONTH)
+                .lines()
+                .nth(first - 1)
+                .unwrap()
+                .trim_start()
+        )
+    );
+    let json = design(&[
+        "selection",
+        &root(&tree),
+        &server.port().to_string(),
+        "--json",
+    ]);
+    let printed: Value = serde_json::from_str(&json.out).unwrap();
+    assert_eq!(printed["markup"]["omitted_lines"], json!(total - 40));
+    assert_eq!(printed["markup"]["last_line"], json!(last));
+    assert_eq!(
+        printed["markup"]["text"].as_str().unwrap().lines().count(),
+        40
+    );
+}
+
+#[test]
+fn a_page_that_has_changed_since_the_click_says_so_under_the_element() {
+    let tree = almanac();
+    let line = lines_with(&tree, LINK)[3];
+    let first = lines_with(&tree, LINK)[0];
+    let text = tree.read(MONTH);
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.insert(
+        first - 1,
+        r##"<p><a class="al-day__action text-label-m" href="#" title="Not drawn yet">Edit</a></p>"##,
+    );
+    tree.put(MONTH, &(lines.join("\n") + "\n"));
+
+    let out = selection_of(&tree);
+
+    let root = root(&tree);
+    assert!(
+        out.contains(&format!(
+            "  element at:  {root}/{MONTH}:{}:86\n               the page has changed since the pin was dropped: the target matched 10 elements then and matches 11 now",
+            line + 1
+        )),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_element_that_is_gone_is_said_to_be_and_the_selection_is_still_printed() {
+    let tree = almanac();
+    let text = tree.read(MONTH).replace("al-day__action", "al-day__button");
+    tree.put(MONTH, &text);
+
+    let out = selection_of(&tree);
+
+    let root = root(&tree);
+    assert!(
+        out.starts_with("almanac/month  selected element\n"),
+        "{out}"
+    );
+    assert!(out.contains("  target:      a.al-day__action\n"));
+    assert!(
+        out.ends_with(
+            "  element at:  not found: no element of the screen matches the target any more\n"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("markup:"));
+    assert!(out.contains(&format!("{root}/{MONTH}")));
+
+    let server = start(&tree);
+    put(server.port(), &fourth_link());
+    let json = design(&["selection", &root, &server.port().to_string(), "--json"]);
+    assert_eq!(json.code, 0, "{}", json.err);
+    let printed: Value = serde_json::from_str(&json.out).unwrap();
+    assert_eq!(
+        printed["source"],
+        json!({"error": "no element of the screen matches the target any more"})
+    );
+    assert_eq!(printed["markup"], Value::Null);
+}
+
+#[test]
+fn nothing_selected_is_one_plain_line_and_a_clear_makes_it_so_again() {
+    let tree = almanac();
+    let server = start(&tree);
+    let port = server.port();
+    let line = format!(
+        "Nothing is selected on 127.0.0.1:{port}. A reviewer selects an element by clicking it on a board.\n"
+    );
+    let ran = design(&["selection", &root(&tree), &port.to_string()]);
+    assert_eq!(
+        (ran.code, ran.out.as_str(), ran.err.as_str()),
+        (0, line.as_str(), "")
+    );
+    let json = design(&["selection", &root(&tree), &port.to_string(), "--json"]);
+    assert_eq!((json.code, json.out.as_str()), (0, "null\n"));
+
+    put(port, &fourth_link());
+    assert!(
+        design(&["selection", &root(&tree), &port.to_string()])
+            .out
+            .contains("selected element")
+    );
+    clear(port);
+    let again = design(&["selection", &root(&tree), &port.to_string()]);
+    assert_eq!((again.code, again.out.as_str()), (0, line.as_str()));
+}
+
+#[test]
+fn no_server_on_the_port_exits_1_and_names_the_command_that_starts_one() {
+    let tree = almanac();
+    let port = {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let ran = design(&["selection", &root(&tree), &port.to_string()]);
+    assert_eq!(ran.code, 1);
+    assert_eq!(ran.out, "");
+    assert!(
+        ran.err
+            .starts_with(&format!("error: nothing answers on 127.0.0.1:{port} (")),
+        "{}",
+        ran.err
+    );
+    assert!(
+        ran.err.contains(&format!("serve {} {port}`", root(&tree))),
+        "{}",
+        ran.err
+    );
+}
+
+/// A server that is not `unbuilt serve`: it answers each connection with `reply` and closes.
+fn impostor(reply: String) -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(4) {
+            let Ok(mut stream) = stream else { return };
+            stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
+            let mut head = [0u8; 1024];
+            let _ = stream.read(&mut head);
+            stream.write_all(reply.as_bytes()).ok();
+        }
+    });
+    port
+}
+
+/// A whole answer with the length of its body.
+fn answered(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[test]
+fn a_server_that_is_not_unbuilt_serve_exits_1_and_says_so() {
+    let tree = almanac();
+    let folder = serde_json::to_string(&std::fs::canonicalize(tree.path()).unwrap()).unwrap();
+    for (what, reply) in [
+        ("a static file server", answered("404 Not Found", "gone")),
+        (
+            "a server of another kind",
+            "SSH-2.0-OpenSSH_9.0\r\n".to_owned(),
+        ),
+        (
+            "an answer that is no selection answer",
+            answered("200 OK", r#"{"selection":null}"#),
+        ),
+        (
+            "a server with a selection in another form",
+            answered(
+                "200 OK",
+                &format!(r#"{{"unbuilt":"9","folder":{folder},"selection":{{"board":1}}}}"#),
+            ),
+        ),
+    ] {
+        let port = impostor(reply);
+        let ran = design(&["selection", &root(&tree), &port.to_string()]);
+        assert_eq!(ran.code, 1, "{what}: {}", ran.err);
+        assert_eq!(ran.out, "", "{what}");
+        assert!(
+            ran.err.starts_with(&format!(
+                "error: what answers on 127.0.0.1:{port} is not `unbuilt serve` of this release."
+            )),
+            "{what}: {}",
+            ran.err
+        );
+        assert!(
+            ran.err.contains(&format!("serve {} {port}`", root(&tree))),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn a_server_of_another_folder_is_refused_and_its_selection_is_never_printed() {
+    let mine = almanac();
+    let theirs = almanac();
+    let server = start(&theirs);
+    let port = server.port();
+    put(port, &fourth_link());
+
+    let ran = design(&["selection", &root(&mine), &port.to_string()]);
+
+    assert_eq!(ran.code, 1);
+    assert_eq!(ran.out, "", "nothing of the other project is printed");
+    let theirs_root = std::fs::canonicalize(theirs.path()).unwrap();
+    let mine_root = std::fs::canonicalize(mine.path()).unwrap();
+    assert!(
+        ran.err.starts_with(&format!(
+            "error: the server on 127.0.0.1:{port} serves {}, not {}, so its selection is not read.",
+            theirs_root.display(),
+            mine_root.display()
+        )),
+        "{}",
+        ran.err
+    );
+    assert!(ran.err.contains(&format!("serve {} {port}`", root(&mine))));
+    let json = design(&["selection", &root(&mine), &port.to_string(), "--json"]);
+    assert_eq!((json.code, json.out.as_str()), (1, ""));
+}
+
+#[test]
+fn the_same_folder_under_another_spelling_is_the_same_folder() {
+    let tree = almanac();
+    let server = start(&tree);
+    put(server.port(), &fourth_link());
+    let spelled = format!("{}/../design", root(&tree));
+    let ran = design(&["selection", &spelled, &server.port().to_string()]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert!(ran.out.contains("element at:"), "{}", ran.out);
+}
+
+#[test]
+fn a_folder_that_is_not_one_exits_2_and_the_port_defaults_to_the_one_serve_has() {
+    let tree = almanac();
+    let missing = format!("{}/nope", root(&tree));
+    let ran = design(&["selection", &missing, "8765"]);
+    assert_eq!((ran.code, ran.out.as_str()), (2, ""));
+    assert_eq!(ran.err, format!("error: {missing} is not a folder\n"));
+
+    for command in ["selection", "serve"] {
+        let help = design(&[command, "--help"]);
+        assert_eq!(help.code, 0);
+        assert!(
+            help.out.contains("[default: 8765]"),
+            "{command}: {}",
+            help.out
+        );
+    }
 }

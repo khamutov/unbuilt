@@ -147,6 +147,23 @@ unbuilt comments reply . almanac month 1 "Bigger than the date, or as big?"
 8. Commit the comment file in the same commit as the change that answers it.
 9. Leave a resolved comment in its file. Its answer has to reach git first. When you are asked to clear the resolved comments, run `unbuilt comments prune .` and commit the result on its own, after the commit that answered them. With `--dry-run` it prints what would go and writes nothing.
 
+## Act on the element a reviewer selected
+
+A reviewer who says "this one", "the selected one" or "here" has clicked an element of a screen on a board that `unbuilt serve` shows. The server remembers the latest click, so there is nothing for the reviewer to describe. Ask for it.
+
+1. Run the command with the port that `unbuilt serve` listens on. It is 8765 when it was given none:
+
+```sh
+unbuilt selection . 8765
+```
+
+2. It prints the screen file with the line and the column of the element, in the row `element at`, as `almanac/screens/month-notes.html:50:86`. Under that come the board, the flow, the width and theme of the frame, the target and its text, and the element's own markup from its start tag to its end tag. Open the screen file at that line. A markup of more than 40 lines is cut, with a line that says so.
+3. If a line under `element at` says the page has changed, check that it is the element the reviewer means. If the row says `not found:`, find the element from the target and its text, or ask the reviewer to select it again.
+4. If it prints `Nothing is selected`, ask the reviewer to click the element on the board. Do not act on an earlier selection.
+5. If it exits with 1 and prints `error:`, no server answers on the port, or what answers is not `unbuilt serve`, or the server serves another folder than this one. Read the message. Start `unbuilt serve .` or ask the reviewer for the port of the server of this folder. Never act on the selection of the server of another folder.
+6. `unbuilt selection . 8765 --json` prints the same as one JSON object, or `null` when nothing is selected.
+7. Make the change, then run the loop. A selection is not a comment. Nothing is written to the folder, and the server forgets it when it stops, so there is nothing to answer or to commit but your change.
+
 ## Never do these
 
 - Edit a generated file, or the header between the chrome markers.
