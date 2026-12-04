@@ -73,7 +73,7 @@ The states of a board read like the words of a text: left to right, and onto the
 
 - **A state.** A `section.board-flow` is as wide as its frames. Inside it nothing changes: the head with its `h2` and its note on top, and the frames side by side under it. The note is no wider than a line of text can be read, whatever the width of the frames.
 - **The grid.** The canvas is a grid. The states fill it in the order of the page, and each starts at the top of its line. A line is as tall as its tallest state, and a column is as wide as its widest.
-- **The columns.** There are as many as the least number N whose square is at least the number of states. A board of 1 state has 1 column, 2 to 4 states have 2, 5 to 9 have 3, 10 to 16 have 4, 17 to 25 have 5, and so on up to 8 columns at 50 states. A script counts nothing: CSS counts the states with selectors that read how many `.board-flow` elements the canvas holds. A title or a lede in the canvas is not counted.
+- **The columns.** There are as many as the least number N whose square is at least twice the number of states, and never more than the number of states. A board of 1 state has 1 column, 2 states have 2, 3 to 4 have 3, 5 to 8 have 4, 9 to 12 have 5, 13 to 18 have 6, and so on up to 12 columns at 61 states, and a board of more states stays at 12. Twice, because a state is mostly one frame that is taller than it is wide, and a window is wider than it is tall: a board of the least N whose square holds the states comes out taller than the window, and **Fit** uses only the middle of its width. A script counts nothing: CSS counts the states with selectors that read how many `.board-flow` elements the canvas holds. A title or a lede in the canvas is not counted.
 - **`data-columns`.** An author sets the number with `data-columns="N"` on `.board-canvas`, a whole number from 1 to 64. `1` is a tower, one state under another. A number as large as the count of states puts every state in one line. The rule [`board`](check.md#board) refuses any other value, as the stylesheet has a rule for each of those numbers and no other.
 - **What is not a state.** Anything in the canvas that is not a `section.board-flow`, such as the `h1` and the lede in `.board-intro`, takes a line of its own across every column, and is no wider than a line of text can be read.
 - **The gaps.** The space between columns and between lines is 144 pixels, which is more than four times the 32 pixels between the frames of one state and nine times the 16 pixels between a head and its frames. So the frames of one state read as a group, and a head is under the frames of its own line and not of the line above.
@@ -82,7 +82,7 @@ The states of a board read like the words of a text: left to right, and onto the
 <div class="board-canvas" data-columns="3">
 ```
 
-The default suits states about as wide as they are tall, such as a wide window with a phone beside it. A state of one tall frame is narrower than it is tall, and a board of them fits the window better with more columns than the default. Set `data-columns` for such a board.
+The default is for states that are one frame each, taller than they are wide. Set `data-columns` for a board of other shapes, such as states that are wide rows of frames, which want fewer columns, or a tower for a reader who wants one state under another.
 
 ## Why a frame is an iframe drawn twice
 

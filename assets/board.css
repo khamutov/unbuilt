@@ -92,11 +92,13 @@
 /* The states of a board read as the words of a text do: left to right, and onto the next line when a line is full. So a whole board
    is about as wide as it is tall, as a window is, and a person reads a flow across and then down and not down a tower. A state is
    as wide as its frames and starts at the top of its line, and a line is as tall as its tallest state. A column is as wide as its
-   widest state. --board-columns is how many columns there are: the least N whose square is at least the number of states, which the
-   quantity queries below count, so no script is needed. data-columns on the canvas sets it instead, and 1 is a tower. The gap is
-   more than four times the 32px between the frames of a state and nine times the 16px between a head and its frames, so that the
-   frames of one state read as a group and a head reads as the head of the frames under it and not of the line above. The canvas is
-   as wide as its states, so that what sticks to the left edge has a box to stay in while it scrolls across. */
+   widest state. --board-columns is how many columns there are: the least N whose square is at least twice the number of states, and
+   never more than the number of states, which the quantity queries below count, so no script is needed. Twice, because a state is
+   mostly one frame that is taller than it is wide and a window is wider than it is tall, so a board fits the window best with
+   about twice as many columns as lines. data-columns on the canvas sets it instead, and 1 is a tower. The gap is more than four
+   times the 32px between the frames of a state and nine times the 16px between a head and its frames, so that the frames of one
+   state read as a group and a head reads as the head of the frames under it and not of the line above. The canvas is as wide as
+   its states, so that what sticks to the left edge has a box to stay in while it scrolls across. */
 .board-canvas {
   --board-columns: 1;
   display: grid;
@@ -114,28 +116,44 @@
   --board-columns: 2;
 }
 
-.board-canvas:where(:has(> :nth-child(5 of .board-flow))) {
+.board-canvas:where(:has(> :nth-child(3 of .board-flow))) {
   --board-columns: 3;
 }
 
-.board-canvas:where(:has(> :nth-child(10 of .board-flow))) {
+.board-canvas:where(:has(> :nth-child(5 of .board-flow))) {
   --board-columns: 4;
 }
 
-.board-canvas:where(:has(> :nth-child(17 of .board-flow))) {
+.board-canvas:where(:has(> :nth-child(9 of .board-flow))) {
   --board-columns: 5;
 }
 
-.board-canvas:where(:has(> :nth-child(26 of .board-flow))) {
+.board-canvas:where(:has(> :nth-child(13 of .board-flow))) {
   --board-columns: 6;
 }
 
-.board-canvas:where(:has(> :nth-child(37 of .board-flow))) {
+.board-canvas:where(:has(> :nth-child(19 of .board-flow))) {
   --board-columns: 7;
 }
 
-.board-canvas:where(:has(> :nth-child(50 of .board-flow))) {
+.board-canvas:where(:has(> :nth-child(25 of .board-flow))) {
   --board-columns: 8;
+}
+
+.board-canvas:where(:has(> :nth-child(33 of .board-flow))) {
+  --board-columns: 9;
+}
+
+.board-canvas:where(:has(> :nth-child(41 of .board-flow))) {
+  --board-columns: 10;
+}
+
+.board-canvas:where(:has(> :nth-child(51 of .board-flow))) {
+  --board-columns: 11;
+}
+
+.board-canvas:where(:has(> :nth-child(61 of .board-flow))) {
+  --board-columns: 12;
 }
 
 /* A number of columns is a number in a style, and a selector cannot read one out of an attribute, so each number that an author may

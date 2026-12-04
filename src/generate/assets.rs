@@ -127,4 +127,31 @@ mod tests {
             }
         }
     }
+
+    /// The stylesheet counts the states with one rule for each step, `:nth-child(K of .board-flow)` for the K-th state, so the
+    /// columns of a board of C states are those of the last rule with K at most C.
+    #[test]
+    fn a_board_has_the_least_columns_whose_square_holds_twice_its_states_and_no_more_than_its_states()
+     {
+        let css = Asset::BoardCss.embedded();
+        let mut steps: Vec<(usize, usize)> = Vec::new();
+        for rule in css.split(":where(:has(> :nth-child(").skip(1) {
+            let (state, rest) = rule.split_once(" of .board-flow").unwrap();
+            let (_, columns) = rest.split_once("--board-columns: ").unwrap();
+            steps.push((
+                state.parse().unwrap(),
+                columns.split(';').next().unwrap().parse().unwrap(),
+            ));
+        }
+        for count in 1..=64_usize {
+            let have = steps
+                .iter()
+                .filter(|(state, _)| *state <= count)
+                .map(|(_, columns)| *columns)
+                .next_back()
+                .unwrap_or(1);
+            let want = (1..).find(|n| n * n >= 2 * count).unwrap().min(count);
+            assert_eq!(have, want, "{count} states");
+        }
+    }
 }

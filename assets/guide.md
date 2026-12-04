@@ -103,7 +103,7 @@ It reads `unbuilt.toml` and writes every generated file of every product, and ea
 ```
 
 6. Set each frame's `height` to the height of the window that the frame stands for, such as 800 for a desktop window. Do not measure the screen. When the page is taller than the window, `board.js` makes the frame as tall as the page under `unbuilt serve`, so no frame scrolls, and the caption and the list of screens show the size the frame has. Write the window's size, as `width x height`, in `board-frame__size`.
-7. The states of a board stand in a grid, left to right and then on the next line, with as many columns as the least number whose square is at least the number of states. To change that, set `data-columns` on `<div class="board-canvas">`, as in `<div class="board-canvas" data-columns="6">`, to a whole number from 1 to 64. `1` is a tower of states, and a number as large as the count of states is one line. Do it for a board of states that are taller than they are wide, which fit the window better with more columns.
+7. The states of a board stand in a grid, left to right and then on the next line, with as many columns as the least number whose square is at least twice the number of states, and no more than the number of states, which suits states of one frame each. To change that, set `data-columns` on `<div class="board-canvas">`, as in `<div class="board-canvas" data-columns="6">`, to a whole number from 1 to 64. `1` is a tower of states, and a number as large as the count of states is one line. Do it for a board of states that are wide rows of frames, which fit the window better with fewer columns.
 8. Run the loop. A new board changes the header of every board, because the header lists the boards.
 
 ## The rules of the check
