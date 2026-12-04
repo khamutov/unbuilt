@@ -180,7 +180,7 @@ mod tests {
 
     fn comment(id: u32, flow: &str, screen: &str, width: &str, theme: &str) -> String {
         format!(
-            r#"{{"id":{id},"status":"open","flow":"{flow}","screen":{screen},"width":{width},"theme":{theme},"x":1,"y":2,"target":"","target_text":"","text":"t","at":"2026-12-01T14:20:05Z","replies":[]}}"#
+            r#"{{"id":{id},"status":"open","flow":"{flow}","screen":{screen},"width":{width},"theme":{theme},"x":1,"y":2,"target":"","target_text":"","target_nth":null,"target_of":null,"text":"t","at":"2026-12-01T14:20:05Z","replies":[]}}"#
         )
     }
 

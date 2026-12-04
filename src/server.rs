@@ -8,7 +8,9 @@
 //! this server, a JSON content type and a header that no other site can send without a preflight,
 //! which this server never answers.
 
-use crate::comments::{Comment, MAX_COMMENTS, MAX_REPLIES, MAX_TARGET, MAX_TARGET_TEXT, MAX_TEXT};
+use crate::comments::{
+    Comment, MAX_COMMENTS, MAX_MATCHES, MAX_REPLIES, MAX_TARGET, MAX_TARGET_TEXT, MAX_TEXT,
+};
 use crate::comments::{FIELDS_OF_OPS, op_from_body};
 use crate::files;
 use crate::http::{HeadError, Request, Response, read_head, write_response};
@@ -340,6 +342,7 @@ fn capability() -> Response {
                 "text": MAX_TEXT,
                 "target": MAX_TARGET,
                 "target_text": MAX_TARGET_TEXT,
+                "matches": MAX_MATCHES,
                 "replies": MAX_REPLIES,
                 "comments": MAX_COMMENTS,
             },

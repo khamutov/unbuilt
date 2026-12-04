@@ -2,7 +2,7 @@
 //! is read into one of these shapes and then checked, and the reviewer is always the one who
 //! speaks, because the body has no way to say otherwise.
 
-use super::model::{Author, CommentId, Pin, Snippet, Status, Text, Theme};
+use super::model::{Author, CommentId, Nth, Pin, Snippet, Status, Text, Theme};
 use super::ops::{NewComment, Op};
 use crate::names::FlowId;
 use crate::refusal::Refusal;
@@ -14,7 +14,7 @@ use serde_json::Value;
 pub const FIELDS_OF_OPS: [(&str, &str); 6] = [
     (
         "add",
-        "flow, screen, width, theme, x, y, text, target?, target_text?",
+        "flow, screen, width, theme, x, y, text, target?, target_text?, target_nth?, target_of?",
     ),
     ("edit", "id, text"),
     ("reply", "id, text"),
@@ -40,6 +40,10 @@ struct AddBody {
     target: String,
     #[serde(default)]
     target_text: String,
+    #[serde(default)]
+    target_nth: Option<i64>,
+    #[serde(default)]
+    target_of: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -99,10 +103,13 @@ pub fn op_from_body(body: &[u8]) -> Result<Op, Refusal> {
     match *name {
         "add" => {
             let body: AddBody = serde_json::from_value(fields).map_err(|_| misfit())?;
+            let target = Snippet::clamp(&body.target);
+            let nth = Nth::from_parts(body.target_nth, body.target_of)?;
             Ok(Op::Add(NewComment {
                 flow: FlowId::parse(&body.flow)?,
-                pin: Pin::from_parts(body.screen, body.width, body.theme, body.x, body.y)?,
-                target: Snippet::clamp(&body.target),
+                pin: Pin::from_parts(body.screen, body.width, body.theme, body.x, body.y)?
+                    .with_element(&target, nth)?,
+                target,
                 target_text: Snippet::clamp(&body.target_text),
                 text: Text::parse(body.text.trim())?,
             }))
@@ -178,6 +185,52 @@ mod tests {
         assert!(matches!(new.pin, Pin::Board { .. }));
         assert_eq!(new.target.as_str(), "main");
         assert_eq!(new.target_text.as_str(), "a b", "a snippet is made to fit");
+    }
+
+    #[test]
+    fn an_add_on_a_screen_may_say_which_of_the_elements_that_the_target_names_it_was_on() {
+        let body = ADD.replace(
+            r#""text":"#,
+            r#""target":"a.al-day__action","target_nth":4,"target_of":12,"text":"#,
+        );
+        let Ok(Op::Add(new)) = op(&body) else {
+            panic!("not an add");
+        };
+        assert_eq!(new.pin.nth(), Some(Nth::new(4, 12).unwrap()));
+        let Ok(Op::Add(without)) = op(ADD) else {
+            panic!("not an add");
+        };
+        assert_eq!(without.pin.nth(), None, "the two keys are optional");
+    }
+
+    #[test]
+    fn a_place_among_the_targets_is_refused_unless_it_is_whole_in_range_and_names_a_target() {
+        let on_screen = |extra: &str| ADD.replace(r#""text":"#, &format!("{extra}\"text\":"));
+        let target = r#""target":"a","#;
+        let board = r#"{"op":"add","flow":"f","screen":null,"width":null,"theme":null,"x":1,"y":2,"text":"t","target":"main","target_nth":1,"target_of":1}"#;
+        for (body, reason) in [
+            (on_screen(&format!(r#"{target}"target_nth":1,"#)), "both"),
+            (on_screen(&format!(r#"{target}"target_of":1,"#)), "both"),
+            (
+                on_screen(&format!(r#"{target}"target_nth":3,"target_of":2,"#)),
+                "from 1 to target_of",
+            ),
+            (
+                on_screen(&format!(r#"{target}"target_nth":1,"target_of":100001,"#)),
+                "from 1 to 100000",
+            ),
+            (on_screen(r#""target_nth":1,"target_of":1,"#), "empty"),
+            (
+                on_screen(r#""target":" \n ","target_nth":1,"target_of":1,"#),
+                "empty",
+            ),
+            (board.to_owned(), "on the board"),
+        ] {
+            let Err(Refusal::Invalid(message)) = op(&body) else {
+                panic!("not refused: {body}");
+            };
+            assert!(message.contains(reason), "{reason}: {message}");
+        }
     }
 
     #[test]

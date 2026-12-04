@@ -439,6 +439,39 @@ fn add_body() -> Value {
 }
 
 #[test]
+fn an_add_on_a_screen_saves_which_of_the_matching_elements_the_pin_was_on() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    let body = json!({
+        "op": "add", "flow": "running", "screen": "demo-running.html", "width": 1280, "theme": "dark",
+        "x": 5, "y": 6, "text": "Bigger", "target": "a.al-day__action", "target_text": "Write",
+        "target_nth": 4, "target_of": 12
+    });
+    let added = post(port, "/__comments/almanac/demo", &body).send();
+    assert_eq!(added.status, 200, "{}", added.text());
+    let new = added.comments().pop().unwrap();
+    assert_eq!(
+        (new["target_nth"].as_u64(), new["target_of"].as_u64()),
+        (Some(4), Some(12))
+    );
+    let saved = tree.read("almanac/comments/demo.jsonl");
+    assert!(
+        saved.lines().nth(2).unwrap().contains(
+            r#""target":"a.al-day__action","target_text":"Write","target_nth":4,"target_of":12,"text":"Bigger""#
+        ),
+        "{saved}"
+    );
+
+    let on_board = post(port, "/__comments/almanac/demo", &add_body()).send();
+    let last = on_board.comments().pop().unwrap();
+    assert_eq!(
+        (&last["target_nth"], &last["target_of"]),
+        (&Value::Null, &Value::Null)
+    );
+}
+
+#[test]
 fn a_page_can_tell_this_server_from_a_plain_static_one() {
     let tree = tree();
     let server = start(&tree);
@@ -454,6 +487,7 @@ fn a_page_can_tell_this_server_from_a_plain_static_one() {
     );
     assert_eq!(info["limits"]["text"], 4000);
     assert_eq!(info["limits"]["body_bytes"], 16384);
+    assert_eq!(info["limits"]["matches"], 100_000);
 }
 
 #[test]
@@ -915,6 +949,9 @@ fn a_body_that_is_not_a_good_operation_is_a_400_in_plain_words() {
         ("an id that is a string", format!(r#"{{"op":"delete","id":"{MARKER}"}}"#).into_bytes()),
         ("a pin with a screen and no width", json!({"op":"add","flow":"idle","screen":"a.html","width":null,"theme":null,"x":1,"y":2,"text":"t"}).to_string().into_bytes()),
         ("a flow with a bad name", json!({"op":"add","flow":format!("{MARKER}!"),"screen":null,"width":null,"theme":null,"x":1,"y":2,"text":"t"}).to_string().into_bytes()),
+        ("a place among the targets with no total", json!({"op":"add","flow":"running","screen":"demo-running.html","width":1280,"theme":"dark","x":1,"y":2,"text":"t","target":"a","target_nth":1}).to_string().into_bytes()),
+        ("a place past the total", json!({"op":"add","flow":"running","screen":"demo-running.html","width":1280,"theme":"dark","x":1,"y":2,"text":"t","target":"a","target_nth":3,"target_of":2}).to_string().into_bytes()),
+        ("a place on the board", json!({"op":"add","flow":"idle","screen":null,"width":null,"theme":null,"x":1,"y":2,"text":"t","target":"main","target_nth":1,"target_of":1}).to_string().into_bytes()),
     ];
     for (what, body) in cases {
         let reply = post(port, PATH, &Value::Null)

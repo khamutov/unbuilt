@@ -9,9 +9,9 @@ mod request;
 
 pub use file::{BrokenFile, LineProblem, Scan, parse, render, scan};
 pub use model::{
-    Author, Comment, CommentFile, CommentId, MAX_COMMENTS, MAX_REPLIES, MAX_TARGET,
-    MAX_TARGET_TEXT, MAX_TEXT, Pin, Point, Reply, Snippet, Status, Target, TargetText, Text, Theme,
-    Width,
+    Author, Comment, CommentFile, CommentId, MAX_COMMENTS, MAX_MATCHES, MAX_REPLIES, MAX_TARGET,
+    MAX_TARGET_TEXT, MAX_TEXT, Nth, Pin, Point, Reply, Snippet, Status, Target, TargetText, Text,
+    Theme, Width,
 };
 pub use ops::{NewComment, Op, apply};
 pub use request::{FIELDS_OF_OPS, op_from_body};

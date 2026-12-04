@@ -17,12 +17,14 @@ pub const BOARD: &str = r#"<!doctype html><html><body>
 pub const OPEN: &str = concat!(
     r#"{"id":1,"status":"open","flow":"running","screen":"demo-running.html","width":1280,"#,
     r#""theme":"dark","x":120,"y":340,"target":"a.al-pool__link","target_text":"Open","#,
+    r#""target_nth":2,"target_of":5,"#,
     r#""text":"Make the link bigger\nand blue","at":"2026-12-01T14:20:05Z","replies":[]}"#
 );
 
 pub const RESOLVED: &str = concat!(
     r#"{"id":2,"status":"resolved","flow":"idle","screen":null,"width":null,"theme":null,"#,
-    r#""x":-4,"y":9,"target":"","target_text":"","text":"Old note","at":"2026-12-01T14:21:00Z","#,
+    r#""x":-4,"y":9,"target":"","target_text":"","target_nth":null,"target_of":null,"#,
+    r#""text":"Old note","at":"2026-12-01T14:21:00Z","#,
     r#""replies":[{"at":"2026-12-01T15:00:00Z","by":"agent","text":"Done"}]}"#
 );
 

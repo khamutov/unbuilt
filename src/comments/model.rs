@@ -12,6 +12,8 @@ pub const MAX_COMMENTS: usize = 2000;
 const MAX_ID: u32 = 1_000_000_000;
 const MAX_POINT: i64 = 10_000_000;
 const MAX_WIDTH: i64 = 100_000;
+/// The most elements one selector may match in a screen for a pin to name one of them.
+pub const MAX_MATCHES: u32 = 100_000;
 
 /// The number on a pin. It is never reused in a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -211,9 +213,60 @@ impl Width {
     }
 }
 
+/// Which element of a screen the pin was on, among those that the comment's `target` selector
+/// named in the screen's document when the pin was dropped: the `nth` of the `of` that matched,
+/// counted from 1 in document order. The selector alone is short and often names many elements, so
+/// this is what picks one. `of` is kept so that a page that has changed since can be told from one
+/// that has not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Nth {
+    nth: u32,
+    of: u32,
+}
+
+impl Nth {
+    pub fn new(nth: i64, of: i64) -> Result<Self, Refusal> {
+        let of = u32::try_from(of)
+            .ok()
+            .filter(|of| (1..=MAX_MATCHES).contains(of))
+            .ok_or_else(|| {
+                Refusal::invalid(format!(
+                    "target_of must be a whole number from 1 to {MAX_MATCHES}"
+                ))
+            })?;
+        let nth = u32::try_from(nth)
+            .ok()
+            .filter(|nth| (1..=of).contains(nth))
+            .ok_or_else(|| {
+                Refusal::invalid("target_nth must be a whole number from 1 to target_of")
+            })?;
+        Ok(Nth { nth, of })
+    }
+
+    /// The pair of flat fields that a file and a request spell: both are given, or neither.
+    pub fn from_parts(nth: Option<i64>, of: Option<i64>) -> Result<Option<Self>, Refusal> {
+        match (nth, of) {
+            (None, None) => Ok(None),
+            (Some(nth), Some(of)) => Nth::new(nth, of).map(Some),
+            _ => Err(Refusal::invalid(
+                "target_nth and target_of must both be numbers or both be null",
+            )),
+        }
+    }
+
+    pub fn nth(self) -> u32 {
+        self.nth
+    }
+
+    pub fn of(self) -> u32 {
+        self.of
+    }
+}
+
 /// Where a comment points. A screen comment is a point inside a screen, in the screen's own CSS
-/// pixels, in the frame of one width and theme. A board comment is a point relative to the
-/// top-left corner of the state's box, in the canvas's layout pixels.
+/// pixels, in the frame of one width and theme, and it may say which element of the screen is
+/// under the point. A board comment is a point relative to the top-left corner of the state's box,
+/// in the canvas's layout pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pin {
     Screen {
@@ -221,6 +274,7 @@ pub enum Pin {
         width: Width,
         theme: Theme,
         point: Point,
+        nth: Option<Nth>,
     },
     Board {
         point: Point,
@@ -245,6 +299,7 @@ impl Pin {
                 width: Width::new(width)?,
                 theme,
                 point,
+                nth: None,
             }),
             (None, _, _) => Err(Refusal::invalid(
                 "width and theme must be null when screen is null",
@@ -255,9 +310,46 @@ impl Pin {
         }
     }
 
+    /// The pin that names an element, which only a pin on a screen can: a board's elements are not
+    /// in a screen's document. A target that is empty names none, so it has no place among any.
+    pub fn with_element(self, target: &Target, nth: Option<Nth>) -> Result<Self, Refusal> {
+        match (self, nth) {
+            (pin, None) => Ok(pin),
+            (Pin::Board { .. }, Some(_)) => Err(Refusal::invalid(
+                "target_nth and target_of must be null for a pin on the board",
+            )),
+            (Pin::Screen { .. }, Some(_)) if target.as_str().is_empty() => Err(Refusal::invalid(
+                "target_nth and target_of must be null when target is empty",
+            )),
+            (
+                Pin::Screen {
+                    screen,
+                    width,
+                    theme,
+                    point,
+                    ..
+                },
+                nth,
+            ) => Ok(Pin::Screen {
+                screen,
+                width,
+                theme,
+                point,
+                nth,
+            }),
+        }
+    }
+
     pub fn point(&self) -> Point {
         match self {
             Pin::Screen { point, .. } | Pin::Board { point } => *point,
+        }
+    }
+
+    pub fn nth(&self) -> Option<Nth> {
+        match self {
+            Pin::Screen { nth, .. } => *nth,
+            Pin::Board { .. } => None,
         }
     }
 }

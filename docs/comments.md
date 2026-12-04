@@ -7,13 +7,13 @@ A reviewer pins a comment on a screen of a board and writes what should change. 
 The comments of a board are one file, `<product>/comments/<board>.jsonl`, such as `almanac/comments/month.jsonl` for `almanac/boards/month.html`. A board with no file has no comments. Commit the file with the change that answers it.
 
 - Each line is one JSON object in UTF-8, and each line ends with a newline. The comments are in the order of their `id`.
-- The keys of a comment are, in this order, `id`, `status`, `flow`, `screen`, `width`, `theme`, `x`, `y`, `target`, `target_text`, `text`, `at`, `replies`. A line that lacks a key or holds another key is broken.
+- The keys of a comment are, in this order, `id`, `status`, `flow`, `screen`, `width`, `theme`, `x`, `y`, `target`, `target_text`, `target_nth`, `target_of`, `text`, `at`, `replies`. A line that lacks a key or holds another key is broken.
 - A reply has the keys `at`, `by`, `text`, in this order.
 - The tool writes compact JSON. Reading a file that the tool wrote and writing it back gives the same bytes, so a change to one comment changes one line.
 - The tool writes the whole file to `.<board>.jsonl.<pid>-<n>.tmp` in the same folder and renames it over the old one, so a reader sees the old file or the new one. When no comment is left, it removes the file.
 
 ```json
-{"id":1,"status":"open","flow":"month-notes","screen":"month-notes.html","width":1280,"theme":"dark","x":120,"y":340,"target":"a.al-day__action","target_text":"Edit","text":"Make the Edit link bigger","at":"2026-12-03T18:04:45Z","replies":[]}
+{"id":1,"status":"open","flow":"month-notes","screen":"month-notes.html","width":1280,"theme":"dark","x":120,"y":340,"target":"a.al-day__action","target_text":"Edit","target_nth":2,"target_of":10,"text":"Make the Edit link bigger","at":"2026-12-03T18:04:45Z","replies":[]}
 ```
 
 | Key | Type | Meaning |
@@ -27,6 +27,7 @@ The comments of a board are one file, `<product>/comments/<board>.jsonl`, such a
 | `x`, `y` | Whole numbers from -10000000 to 10000000 | The point. See [what a pin records](#what-a-pin-records). |
 | `target` | A string | A short selector for the element under the pin, or `""`. One line, at most 200 characters. |
 | `target_text` | A string | The visible text of that element, or `""`. One line, at most 120 characters. |
+| `target_nth`, `target_of` | Whole numbers, or `null` | Which element `target` means. `target_of` is how many elements of the screen's document `target` matched when the pin was dropped, from 1 to 100000, and `target_nth` is the place of the element under the pin among them, in document order, from 1 to `target_of`. Both are `null` for a pin on the board and for a `target` that is `""`, and both are numbers otherwise. |
 | `text` | A string | What the reviewer wrote. 1 to 4000 characters that are not all white space. A line break and a tab are allowed, and no other control character. |
 | `at` | A string | When the comment was made, in UTC, as `2026-12-03T18:04:45Z`. The server or the command sets it. |
 | `replies` | A list | The replies, oldest first, at most 200. `by` is `"reviewer"` or `"agent"`. |
@@ -46,7 +47,11 @@ A comment has one of two shapes.
 | On a screen | The screen page, the width and the theme of one frame of the state. | The point inside the screen, in the screen's own CSS pixels, from its top-left corner. |
 | On the board | All three are `null`. | The point from the top-left corner of the state's box, in the canvas's layout pixels. |
 
-`target` and `target_text` help an agent find the element in the screen's markup. `board.js` writes `target` as the tag of the element under the click, with its `id` and its first two classes, as in `a.al-day__action`. It leaves out a class that starts with `text-` or `ub-text-`. An element with no `id` and no class is written as a path to the nearest of up to four ancestors that has one, as in `button.al-button > svg > path`. The server shapes both fields and does not refuse them. It turns each run of white space into one space, drops control characters, and cuts them to their length.
+`target`, `target_text`, `target_nth` and `target_of` help an agent find the element in the screen's markup. `board.js` writes `target` as the tag of the element under the click, with its `id` and its first two classes, as in `a.al-day__action`. It leaves out a class that starts with `text-` or `ub-text-`. An element with no `id` and no class is written as a path to the nearest of up to four ancestors that has one, as in `button.al-button > svg > path`. It writes an `id` or a class that is not a plain CSS name with the escapes that CSS writes, such as `.md\:flex`. A selector that would be over 200 characters is written with one class of each element, or none, and not cut.
+
+That selector is short, so it often names many elements: `a.al-day__action` is every action link of the month screen. `board.js` asks the screen's document which elements the selector matches, in document order, and writes how many as `target_of` and the place of the element under the pin among them as `target_nth`. So `"target_nth":2,"target_of":10` is the second of ten. A reader of the screen's markup can count to that element.
+
+The server shapes `target` and `target_text` and does not refuse them. It turns each run of white space into one space, drops control characters, and cuts them to their length. It refuses a `target_nth` that is not from 1 to `target_of`, a `target_of` over 100000, one of the two without the other, and either on a pin on the board or with a `target` that is `""`.
 
 The address `<product>/boards/<board>.html#comment-<id>` opens the board at the pin, as in `almanac/boards/month.html#comment-1`.
 
@@ -81,7 +86,7 @@ Reading needs no endpoint. A page fetches `<product>/comments/<board>.jsonl` as 
 `GET /__comments/` answers 200 with what the server can do. A static server answers it with 404.
 
 ```json
-{"limits":{"body_bytes":16384,"comments":2000,"replies":200,"target":200,"target_text":120,"text":4000},"ops":["add","edit","reply","resolve","reopen","delete"],"save":true}
+{"limits":{"body_bytes":16384,"comments":2000,"matches":100000,"replies":200,"target":200,"target_text":120,"text":4000},"ops":["add","edit","reply","resolve","reopen","delete"],"save":true}
 ```
 
 ### Writing
@@ -104,7 +109,7 @@ The body is one JSON object with an `op` and the fields of that operation. A fie
 
 | `op` | Fields |
 |---|---|
-| `add` | `flow`, `screen`, `width`, `theme`, `x`, `y`, `text`, `target?`, `target_text?`. `screen`, `width` and `theme` are always present, as values or as `null`. |
+| `add` | `flow`, `screen`, `width`, `theme`, `x`, `y`, `text`, `target?`, `target_text?`, `target_nth?`, `target_of?`. `screen`, `width` and `theme` are always present, as values or as `null`. |
 | `edit` | `id`, `text` |
 | `reply` | `id`, `text` |
 | `resolve` | `id`, `text?` |

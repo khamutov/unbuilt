@@ -1,13 +1,14 @@
 //! The file of a board's comments: one JSON object on each line, its keys in a fixed order, so
 //! that a diff in git shows one changed line for a changed comment.
 //!
-//! The keys are `id status flow screen width theme x y target target_text text at replies`. A
+//! The keys are `id status flow screen width theme x y target target_text target_nth target_of
+//! text at replies`. A
 //! reply is `at by text`. A last line `{"deleted":N}` may follow the comments. Reading a file this
 //! module wrote and writing it back gives the same bytes.
 
 use super::model::{
-    Author, Comment, CommentFile, CommentId, MAX_COMMENTS, Pin, Reply, Status, Target, TargetText,
-    Text, Theme,
+    Author, Comment, CommentFile, CommentId, MAX_COMMENTS, Nth, Pin, Reply, Status, Target,
+    TargetText, Text, Theme,
 };
 use crate::names::FlowId;
 use crate::refusal::Refusal;
@@ -33,6 +34,10 @@ struct CommentWire {
     y: i64,
     target: String,
     target_text: String,
+    #[serde(deserialize_with = "present")]
+    target_nth: Option<i64>,
+    #[serde(deserialize_with = "present")]
+    target_of: Option<i64>,
     text: String,
     at: String,
     replies: Vec<ReplyWire>,
@@ -77,6 +82,7 @@ impl From<&Comment> for CommentWire {
             Pin::Board { .. } => (None, None, None),
         };
         let point = comment.pin.point();
+        let nth = comment.pin.nth();
         CommentWire {
             id: i64::from(comment.id.get()),
             status: comment.status,
@@ -88,6 +94,8 @@ impl From<&Comment> for CommentWire {
             y: i64::from(point.y),
             target: comment.target.as_str().to_owned(),
             target_text: comment.target_text.as_str().to_owned(),
+            target_nth: nth.map(|n| i64::from(n.nth())),
+            target_of: nth.map(|n| i64::from(n.of())),
             text: comment.text.as_str().to_owned(),
             at: comment.at.to_string(),
             replies: comment
@@ -124,12 +132,15 @@ impl TryFrom<CommentWire> for Comment {
                 super::model::MAX_REPLIES
             )));
         }
+        let target = Target::parse("target", &wire.target)?;
+        let nth = Nth::from_parts(wire.target_nth, wire.target_of)?;
         Ok(Comment {
             id: CommentId::new(wire.id)?,
             status: wire.status,
             flow: FlowId::parse(&wire.flow)?,
-            pin: Pin::from_parts(wire.screen, wire.width, wire.theme, wire.x, wire.y)?,
-            target: Target::parse("target", &wire.target)?,
+            pin: Pin::from_parts(wire.screen, wire.width, wire.theme, wire.x, wire.y)?
+                .with_element(&target, nth)?,
+            target,
             target_text: TargetText::parse("target_text", &wire.target_text)?,
             text: Text::parse(&wire.text)?,
             at: Stamp::parse(&wire.at)?,
@@ -304,11 +315,13 @@ mod tests {
     const LINE_1: &str = concat!(
         r#"{"id":1,"status":"open","flow":"running","screen":"desktop-activity-running.html","#,
         r#""width":1280,"theme":"dark","x":120,"y":340,"target":"a.al-pool__link","#,
-        r#""target_text":"Open","text":"Make the link bigger","at":"2026-12-01T14:20:05Z","replies":[]}"#
+        r#""target_text":"Open","target_nth":2,"target_of":5,"text":"Make the link bigger","#,
+        r#""at":"2026-12-01T14:20:05Z","replies":[]}"#
     );
     const LINE_2: &str = concat!(
         r#"{"id":3,"status":"resolved","flow":"full","screen":null,"width":null,"theme":null,"#,
-        r#""x":-4,"y":9,"target":"","target_text":"","text":"Two\nlines, \"quoted\", é","#,
+        r#""x":-4,"y":9,"target":"","target_text":"","target_nth":null,"target_of":null,"#,
+        r#""text":"Two\nlines, \"quoted\", é","#,
         r#""at":"2026-12-01T14:21:00Z","replies":[{"at":"2026-12-01T15:00:00Z","by":"agent","text":"Done"}]}"#
     );
 
@@ -331,6 +344,8 @@ mod tests {
         assert!(
             matches!(&file.comments[0].pin, Pin::Screen { theme: Theme::Dark, point, .. } if *point == Point { x: 120, y: 340 })
         );
+        assert_eq!(file.comments[0].pin.nth(), Some(Nth::new(2, 5).unwrap()));
+        assert_eq!(file.comments[1].pin.nth(), None);
         assert!(matches!(&file.comments[1].pin, Pin::Board { point } if point.x == -4));
         assert_eq!(file.comments[1].text.as_str(), "Two\nlines, \"quoted\", é");
     }
@@ -354,7 +369,8 @@ mod tests {
             render(&file).unwrap(),
             concat!(
                 r#"{"id":1,"status":"open","flow":"f","screen":null,"width":null,"theme":null,"#,
-                r#""x":1,"y":2,"target":"","target_text":"","text":"t","#,
+                r#""x":1,"y":2,"target":"","target_text":"","target_nth":null,"target_of":null,"#,
+                r#""text":"t","#,
                 r#""at":"2026-12-01T14:20:05Z","replies":[]}"#,
                 "\n"
             )
@@ -388,6 +404,59 @@ mod tests {
         assert_eq!(lines, (2..=14).collect::<Vec<_>>(), "{:#?}", found.problems);
         assert_eq!(found.entries.len(), 1);
         assert!(parse(broken.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn the_place_of_the_target_is_two_numbers_in_range_on_a_screen_and_with_a_target() {
+        let key = |from: &str, to: &str| LINE_1.replace(from, to);
+        let nth = r#""target_nth":2,"target_of":5"#;
+        for (line, reason) in [
+            (
+                key(nth, r#""target_nth":null,"target_of":5"#),
+                "both be numbers or both be null",
+            ),
+            (
+                key(nth, r#""target_nth":2,"target_of":null"#),
+                "both be numbers or both be null",
+            ),
+            (
+                key(nth, r#""target_nth":6,"target_of":5"#),
+                "target_nth must be a whole number from 1 to target_of",
+            ),
+            (
+                key(nth, r#""target_nth":0,"target_of":5"#),
+                "target_nth must be a whole number from 1 to target_of",
+            ),
+            (
+                key(nth, r#""target_nth":1,"target_of":0"#),
+                "target_of must be a whole number from 1 to 100000",
+            ),
+            (
+                key(nth, r#""target_nth":1,"target_of":100001"#),
+                "target_of must be a whole number from 1 to 100000",
+            ),
+            (
+                key(nth, r#""target_nth":1.5,"target_of":5"#),
+                "this line is not a comment",
+            ),
+            (
+                key(r#""target":"a.al-pool__link""#, r#""target":"""#),
+                "must be null when target is empty",
+            ),
+            (
+                LINE_2.replace(r#""target_nth":null,"target_of":null"#, nth),
+                "must be null for a pin on the board",
+            ),
+            (key(&format!("{nth},"), ""), "this line is not a comment"),
+        ] {
+            let found = scan(line.as_bytes());
+            assert_eq!(found.problems.len(), 1, "{reason}: {line}");
+            assert!(
+                found.problems[0].message.contains(reason),
+                "{reason}: {:?}",
+                found.problems
+            );
+        }
     }
 
     #[test]

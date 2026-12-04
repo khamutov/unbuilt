@@ -463,7 +463,7 @@
     list: [], // every comment of the board, in the order of their numbers
     spots: new Map(), // a comment's number, and what whereIs makes of it on this board
     save: null, // null until the server has been asked, then whether it saves
-    limits: { text: 4000, target: 200, target_text: 120 },
+    limits: { text: 4000, target: 200, target_text: 120, matches: 100000 },
     filter: "open",
     selected: 0, // the number of the comment whose entry is open, or 0
     form: null, // the form open in that entry: { id, kind, text }
@@ -576,20 +576,35 @@
 
   // What the elements are called in a comment, so that an agent can find one in a screen's markup: the tag with its id and its
   // classes, climbing to the nearest element that has any when the one under the pointer has none. A type style, text-* or
-  // ub-text-*, names nothing, so it is left out.
-  function describe(el, limits) {
-    const named = (e) => {
-      const classes = [...e.classList].filter((c) => !/^(ub-)?text-/.test(c)).slice(0, 2);
-      return e.id || classes.length ? e.localName + (e.id ? `#${e.id}` : "") + classes.map((c) => `.${c}`).join("") : "";
+  // ub-text-*, names nothing, so it is left out. A selector is short and often names many elements, so a pin on a screen also
+  // says which one: how many elements of the screen's document the selector matches, and the place of this one among them.
+  function describe(el, limits, numbered = false) {
+    const call = (e, classes) => {
+      const named = [...e.classList].filter((c) => !/^(ub-)?text-/.test(c)).slice(0, classes);
+      return e.id || named.length ? e.localName + (e.id ? `#${CSS.escape(e.id)}` : "") + named.map((c) => `.${CSS.escape(c)}`).join("") : "";
     };
-    const path = [];
-    for (let at = el, depth = 0; at && depth < 4; at = at.parentElement, depth++) {
-      const own = named(at);
-      path.unshift(own || at.localName);
-      if (own) break;
-    }
+    const path = (classes) => {
+      const names = [];
+      for (let at = el, depth = 0; at && depth < 4; at = at.parentElement, depth++) {
+        const own = call(at, classes);
+        names.unshift(own || at.localName);
+        if (own) break;
+      }
+      return names.join(" > ");
+    };
+    // a selector that is cut is no selector, so one that is too long is written with fewer classes, or with none
+    const target = [2, 1, 0].map(path).find((p) => p.length <= limits.target) ?? "";
     const own = (el.innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
-    return { target: path.join(" > ").slice(0, limits.target), target_text: own.slice(0, limits.target_text) };
+    const found = { target, target_text: own.slice(0, limits.target_text), target_nth: null, target_of: null };
+    if (!numbered || !target) return found;
+    try {
+      const all = [...el.ownerDocument.querySelectorAll(target)];
+      const at = all.indexOf(el);
+      if (at >= 0 && all.length <= limits.matches) Object.assign(found, { target_nth: at + 1, target_of: all.length });
+    } catch {
+      // a selector that this browser does not read names no place
+    }
+    return found;
   }
 
   // What a click on the board points at: a point in a screen, or a point on the row. The pointer's place is measured against the
@@ -621,7 +636,7 @@
     } catch {
       // a screen of another origin cannot be read, and the comment keeps its point
     }
-    return { flow: flow.id, screen: shows.file, width: shows.width, theme: shows.theme, x, y, ...(el ? describe(el, review.limits) : { target: "", target_text: "" }) };
+    return { flow: flow.id, screen: shows.file, width: shows.width, theme: shows.theme, x, y, ...(el ? describe(el, review.limits, true) : { target: "", target_text: "" }) };
   }
 
   // The pins and the composer are on the board and not on the surface, so they keep their size at every zoom. Each frame the layout
