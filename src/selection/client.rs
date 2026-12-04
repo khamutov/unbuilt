@@ -35,12 +35,16 @@ pub fn get(port: u16, path: &str) -> Result<Reply, Failure> {
     ] {
         set.map_err(Failure::Nobody)?;
     }
-    write!(
-        stream,
+    // The request goes out in one write. Written in pieces, a server that answers the first piece
+    // and closes would break the rest, and that server did take the connection, so a write that
+    // fails is an answer that is not HTTP and not a missing server.
+    let request = format!(
         "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\n\
          Connection: close\r\n\r\n"
-    )
-    .map_err(Failure::Nobody)?;
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|_| Failure::NotHttp)?;
     let mut reader = BufReader::new(stream);
     answer(&mut reader).ok_or(Failure::NotHttp)
 }
