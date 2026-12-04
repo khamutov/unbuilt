@@ -663,6 +663,47 @@ html:has(#zoom-50:checked) .board {
   display: none;
 }
 
+/* The element that a click selected. The outline under the pointer in comment mode is a bare box that moves with the pointer. This one
+   stays where the click put it until Esc or a click on the ground, so it has a tint inside, a halo outside, and a label that names its
+   selector. It takes no pointer. */
+.board-chosen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--ub-line);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ub-line) 14%, transparent);
+  box-shadow: 0 0 0 1px var(--ub-sheet);
+  pointer-events: none;
+}
+
+.board-chosen[hidden] {
+  display: none;
+}
+
+.board-chosen__label {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: -2px;
+  box-sizing: border-box;
+  max-width: min(320px, 90vw);
+  padding: 1px 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ub-line);
+  color: var(--ub-on-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where the board ends above the box, the label goes inside the box, at its top. */
+.board-chosen[data-edge="true"] .board-chosen__label {
+  top: 0;
+  bottom: auto;
+  left: 0;
+}
+
 .board-pin {
   position: absolute;
   top: -24px;

@@ -2,7 +2,8 @@
 // The design's one script. It makes a board a canvas, as a design tool has one: the whole board is a single surface that a
 // transform moves and scales, so nothing stops at an edge and the text scales with the frames. A list of the board's flows
 // and frames, which this script builds from the markup, flies the view to a place. A reviewer pins comments on the screens,
-// and the comments are kept in a file in git. A frame grows to the height of its page, so that no frame scrolls. Without this file a
+// and the comments are kept in a file in git. A click on an element of a screen selects it, and the server remembers which, so that a
+// coding agent can be told "this one". A frame grows to the height of its page, so that no frame scrolls. Without this file a
 // board still scrolls, its switches work, and a frame takes clicks.
 "use strict";
 {
@@ -19,7 +20,7 @@
   const ROOM = 1100; // the narrowest board that has room for the list of screens and the list of comments side by side
   const TYPING = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="radio"], [type="checkbox"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="color"], [type="file"], [type="image"])';
   const HELP =
-    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], and the left and right arrow keys, step through the states in reading order, and the up and down arrow keys go to the state above or below. C adds comments to the screens, and Esc leaves that.";
+    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], and the left and right arrow keys, step through the states in reading order, and the up and down arrow keys go to the state above or below. C adds comments to the screens, and Esc leaves that. A click on an element of a screen selects it for the coding agent, and Esc, or a click on the ground, clears it.";
 
   // The one state of the canvas. A point of the board's layout, in the world, is drawn at (x + wx * zoom, y + wy * zoom)
   // from the top left of the board's box. Everything that moves the view goes through setView or fly, and apply draws it. `fit` is
@@ -414,7 +415,7 @@
     "1": fitBoard,
     c: () => setMode(mode.drag !== "comment"),
     C: () => setMode(mode.drag !== "comment"),
-    Escape: () => (picker && !picker.menu.hidden ? setBoardsOpen(false, true) : composer ? closeComposer() : mode.drag === "comment" ? setMode(false) : select(0)),
+    Escape: () => (picker && !picker.menu.hidden ? setBoardsOpen(false, true) : composer ? closeComposer() : mode.drag === "comment" ? setMode(false) : chosen ? unchoose() : select(0)),
     "[": () => step(-1),
     "]": () => step(1),
     ArrowUp: () => stepLine(-1),
@@ -452,8 +453,9 @@
 
   // Comments. A reviewer pins a note on a screen, and the note is one line of a file in git, <product>/comments/<board>.jsonl, which an
   // agent reads, acts on and answers. What a comment holds was typed by a person or written by a tool, so it reaches the page as text
-  // and never as markup. This script asks the server that serves it by the three addresses below, and by no other.
-  const ADDRESS = { probe: "/__comments/", read: "../comments/", write: "/__comments/" };
+  // and never as markup. This script asks the server that serves it by the four addresses below, and by no other. The fourth is where
+  // it tells the server which element is selected, and the server keeps that in its memory and not in the folder.
+  const ADDRESS = { probe: "/__comments/", read: "../comments/", write: "/__comments/", selection: "/__selection" };
   const NAME = /^[a-z0-9][a-z0-9-]*$/;
   const [product = "", folder = "", page = ""] = location.pathname.split("/").slice(-3);
   const boardName = page.replace(/\.html$/, "");
@@ -661,6 +663,7 @@
       p.el.style.transform = `translate(${view.x + marks[i].at.x * view.zoom}px, ${view.y + marks[i].at.y * view.zoom}px)`;
     });
     paintTarget();
+    paintChosen();
     if (!composer) return;
     const a = free();
     const w = composer.el.offsetWidth;
@@ -679,6 +682,17 @@
   const marker = make("div", "board-target");
   marker.hidden = true;
   pinLayer.append(marker);
+  // The box of an element of a screen on the board, in the board's pixels: the part of the element inside the screen's window, in the
+  // window's pixels, then on the board. It is null when none of the element is inside the window.
+  function boxOf(el, { iframe }) {
+    const b = box();
+    const r = el.getBoundingClientRect();
+    const f = iframe.getBoundingClientRect();
+    const k = f.width / iframe.offsetWidth || 1;
+    const [left, top] = [Math.max(0, r.left), Math.max(0, r.top)];
+    const [right, bottom] = [Math.min(iframe.offsetWidth, r.right), Math.min(iframe.offsetHeight, r.bottom)];
+    return right > left && bottom > top ? { left: f.left - b.left + left * k, top: f.top - b.top + top * k, width: (right - left) * k, height: (bottom - top) * k } : null;
+  }
   let pointer = null; // where the pointer last was over the board, in the window's pixels
   let paintQueued = false;
   function paintTarget() {
@@ -689,16 +703,7 @@
     if (over?.el) {
       const b = box();
       const r = over.el.getBoundingClientRect();
-      if (!over.shows) rect = { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height };
-      else {
-        // the part of the element inside the screen's window, in the window's pixels, then on the board
-        const { iframe } = over.shows;
-        const f = iframe.getBoundingClientRect();
-        const k = f.width / iframe.offsetWidth || 1;
-        const [left, top] = [Math.max(0, r.left), Math.max(0, r.top)];
-        const [right, bottom] = [Math.min(iframe.offsetWidth, r.right), Math.min(iframe.offsetHeight, r.bottom)];
-        if (right > left && bottom > top) rect = { left: f.left - b.left + left * k, top: f.top - b.top + top * k, width: (right - left) * k, height: (bottom - top) * k };
-      }
+      rect = over.shows ? boxOf(over.el, over.shows) : { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height };
     }
     if (!rect && marker.hidden) return;
     marker.hidden = !rect;
@@ -721,6 +726,139 @@
     pointer = null;
     paintTarget();
   });
+
+  // The element a click selected. A plain click on an element of a screen selects it, with no mode to enter, and a press that moved is a
+  // drag, which pans, and is no click. The reviewer says "this one" to a coding agent, and the agent asks the server which, so the board
+  // tells the server each time the selection changes. It is drawn as a box of the board's own, as the outline in comment mode is, so
+  // that nothing is written into the screen's document. The box holds an element and follows it: through the view, a frame that grows,
+  // a switch of theme, which shows the same element in the other theme's page, and a screen that is drawn again, when the element is
+  // found again in the new page. When it cannot be found, the selection ends.
+  const chosenBox = make("div", "board-chosen");
+  const chosenLabel = make("span", "board-chosen__label ub-text-mono-s");
+  chosenBox.append(chosenLabel);
+  chosenBox.hidden = true;
+  pinLayer.append(chosenBox);
+  let chosen = null; // { screen, flow, el, target, target_text, target_nth, target_of }: the screen is the one of its theme that shows
+  let told = ""; // what the server was last sent, as the JSON of a selection, or "" when it was told there is none
+  let telling = false;
+  const selectable = () => commentable && review.save === true;
+
+  // What the server is told: the same fields that a comment records for the element, and the board that the element is on.
+  const asked = () =>
+    chosen && selectable()
+      ? JSON.stringify({
+          product,
+          board: boardName,
+          flow: chosen.flow,
+          screen: chosen.screen.file,
+          width: chosen.screen.width,
+          theme: chosen.screen.theme,
+          target: chosen.target,
+          target_text: chosen.target_text,
+          target_nth: chosen.target_nth,
+          target_of: chosen.target_of,
+        })
+      : "";
+  // One request at a time, so that two changes in a row arrive in order, and the one that is newest when a request is done is the one sent.
+  async function tell() {
+    if (telling) return;
+    telling = true;
+    try {
+      for (let now = asked(); now !== told; now = asked()) {
+        told = now;
+        await fetch(ADDRESS.selection, { method: now ? "PUT" : "DELETE", headers: { "Content-Type": "application/json", "X-Design-Selection": "1" }, body: now || undefined });
+      }
+    } catch {
+      // a server that keeps no selection: the box is still drawn, and nothing is told
+    } finally {
+      telling = false;
+    }
+  }
+  // A board that is closed or reloaded has no selection any more, and the server is told so. A selection of another board is left alone.
+  addEventListener("pagehide", () => {
+    if (told) fetch(ADDRESS.selection, { method: "DELETE", headers: { "X-Design-Selection": "1" }, keepalive: true }).catch(() => {});
+  });
+
+  function choose(over) {
+    const named = over?.shows && over.el ? describe(over.el, review.limits, true) : null;
+    if (!named?.target) return unchoose();
+    chosen = { screen: over.shows, flow: over.flow.id, el: over.el, ...named };
+    paintChosen();
+    tell();
+  }
+  function unchoose() {
+    if (!chosen) return;
+    chosen = null;
+    paintChosen();
+    tell();
+  }
+
+  // The element that the selection names, in a document, found as `unbuilt selection` finds it in the source. When the page has as many
+  // matches as it had, the one at its place is the element, whatever it says now, unless it says other than it did and another one says
+  // what it did. When the number has changed, the element is the one that says what it did, and with many of those, the one nearest to
+  // its place if it is nearer than the rest and within as many places as the number changed by. Null when none of these is left.
+  function refind(doc, c) {
+    let all = [];
+    try {
+      all = [...doc.querySelectorAll(c.target)];
+    } catch {
+      return null;
+    }
+    const says = (el) => (el.innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, c.target_text.length) === c.target_text;
+    const same = all.filter(says);
+    if (c.target_nth === null) return same.length === 1 ? same[0] : all.length === 1 ? all[0] : null;
+    const place = c.target_nth - 1;
+    if (all.length === c.target_of) return same.includes(all[place]) || same.length !== 1 ? all[place] : same[0];
+    if (same.length === 1) return same[0];
+    const [near, next] = same.map((el) => [el, Math.abs(all.indexOf(el) - place)]).sort((a, b) => a[1] - b[1]);
+    return near && near[1] <= Math.abs(all.length - c.target_of) && near[1] !== next?.[1] ? near[0] : null;
+  }
+
+  // The element of the selection in the page that shows its frame, or null while that page is on its way. The page of a screen goes when
+  // the screen is drawn again, and after a switch of theme the frame shows the other theme's page, so the element is found again there.
+  // A selection whose element is not in the page any more ends here.
+  function follow() {
+    if (!chosen) return null;
+    const { screen } = chosen;
+    const shown = screen.frame.screens.find((s) => s.file === screen.file && s.width === screen.width && s.iframe.offsetParent !== null);
+    const doc = shown && pageOf(shown.iframe);
+    if (!doc) return null;
+    if (shown === screen && chosen.el.isConnected && chosen.el.ownerDocument === doc) return chosen.el;
+    const el = refind(doc, chosen);
+    if (!el) {
+      chosen = null;
+      tell();
+      return null;
+    }
+    Object.assign(chosen, { screen: shown, el }, describe(el, review.limits, true));
+    tell();
+    return el;
+  }
+
+  function paintChosen() {
+    const el = follow();
+    const rect = el ? boxOf(el, chosen.screen) : null;
+    if (!rect) {
+      if (!chosenBox.hidden) chosenBox.hidden = true;
+      return;
+    }
+    chosenBox.hidden = false;
+    if (chosenLabel.textContent !== chosen.target) chosenLabel.textContent = chosen.target;
+    chosenBox.dataset.edge = String(rect.top < 28); // the label is above the box, and inside it where the board ends there
+    chosenBox.style.transform = `translate(${rect.left}px, ${rect.top}px)`;
+    chosenBox.style.width = `${rect.width}px`;
+    chosenBox.style.height = `${rect.height}px`;
+  }
+  board.addEventListener("click", (e) => {
+    if (mode.drag !== "pan" || space || e.button !== 0 || !selectable() || e.target.closest(`${OVERLAY}, a, button`)) return;
+    choose(overWhat(e));
+  });
+  // A frame that grows moves what is below it while the view stays, so no tick is coming to say that the box is somewhere else. A page
+  // that has loaded may move its element too. The observer looks at the canvas and at each frame, as a growth that another frame makes
+  // up for leaves the canvas as it was.
+  const growth = new ResizeObserver(() => placeNotes());
+  for (const el of [canvas, ...flows.flatMap((flow) => flow.frames.map((frame) => frame.figure))]) growth.observe(el);
+  canvas.addEventListener("load", schedule, true);
   function pin(label, className, onclick) {
     const el = make("button", `board-pin ub-text-label-s ${className}`, label);
     el.type = "button";
