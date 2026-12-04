@@ -39,6 +39,7 @@ fn main() -> ExitCode {
         Browser view::ctrl_and_the_wheel_zoom_about_the_pointer,
         Browser view::an_address_with_a_state_shows_that_state,
         Browser view::the_keys_step_through_the_states,
+        Browser view::two_steps_before_the_board_draws_are_two_steps,
         Browser panel::a_click_in_the_list_shows_a_state_and_a_frame,
         Browser panel::the_picker_opens_another_board_in_the_same_theme,
         Browser panel::the_theme_switch_shows_the_frames_of_its_theme,

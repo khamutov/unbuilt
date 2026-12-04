@@ -2,7 +2,8 @@
 //! the states do to what a person sees.
 
 use crate::browser::{Browser, Modifiers, Point};
-use crate::support::{Board, PIXEL, Site, states_board};
+use crate::support::{Board, PIXEL, Site, js, states_board};
+use serde_json::Value;
 
 const MONTH: &str = "almanac/boards/month.html";
 
@@ -237,6 +238,33 @@ pub fn the_keys_step_through_the_states(browser: &Browser) {
             board.address(),
             format!("#{to}"),
             "in a tower {key} goes to {to}"
+        );
+    }
+}
+
+/// Each press of a key that steps is a step, also when two come before the board draws again, as
+/// they do when a frame is slow. The tests' browser asks for reduced motion, where a step is a jump
+/// and not a fly.
+pub fn two_steps_before_the_board_draws_are_two_steps(browser: &Browser) {
+    let site = Site::with(|files| {
+        files.write("almanac/screens/plain.html", &crate::support::screen(200));
+        files.write(
+            "almanac/boards/tower.html",
+            &states_board(files, "t", 3, Some(1)),
+        );
+    });
+    let mut board = Board::open(browser, site, "almanac/boards/tower.html#t1");
+    for (key, to) in [("]", "t3"), ("ArrowUp", "t1")] {
+        // Two key events in one script, so that no frame is drawn between them.
+        board.eval::<Value>(&format!(
+            "for (let i = 0; i < 2; i++) dispatchEvent(new KeyboardEvent('keydown', {{ key: {}, bubbles: true }}))",
+            js(key)
+        ));
+        board.drawn();
+        assert_eq!(
+            board.address(),
+            format!("#{to}"),
+            "two presses of {key} go to {to}"
         );
     }
 }

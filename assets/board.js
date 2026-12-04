@@ -190,8 +190,11 @@
       // an address that cannot change is no loss
     }
   }
+  // The flow that a step goes on from: where a fly in progress ends, or else the one nearest the middle of the view as it is now. current is
+  // only as new as the last frame drawn, and a jump with reduced motion has moved the view before the next one.
+  const stepFrom = () => (flight ? aim : nearest());
   function step(by) {
-    const flow = flows[clamp((flight ? aim : current) + by, 0, flows.length - 1)]; // a second press during a fly goes on from where the fly ends
+    const flow = flows[clamp(stepFrom() + by, 0, flows.length - 1)];
     if (flow) goFlow(flow);
   }
 
@@ -199,7 +202,7 @@
   // same column unless that line is shorter. A state starts at the top of its line, so the lines are the different tops. They are read when
   // a key is pressed, and there is nothing beyond the first line or the last.
   function stepLine(by) {
-    const from = flows[flight ? aim : current];
+    const from = flows[stepFrom()];
     if (!from) return;
     const tops = [...new Set(flows.map((flow) => flow.section.offsetTop))].sort((a, b) => a - b);
     const top = tops[tops.indexOf(from.section.offsetTop) + by];
