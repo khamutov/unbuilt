@@ -172,7 +172,7 @@ Each family of class names has one owner.
 | `site-` | `site.css` | The header and its switches. |
 | `spec-` | `site.css` | The sheet of a component page, such as `spec-grid`, `spec-cell`, `spec-stage`, `spec-caption`. |
 | `board-` | `board.css` | The parts of a board, such as `board`, `board-canvas`, `board-flow`, `board-frame`. See [the markup of a board](boards.md#the-markup-of-a-board). |
-| `ub-text-` | `site.css` | The text styles of the tool's own pages. |
+| `ub-text-` | `site.css` | The text styles of the tool's own pages. The `label` styles are the sans, in sentence case, for names, links and controls. `ub-text-mono-s` is the one monospace style, and it is for a value, such as a size, a token name or a file address. |
 
 `site.css` also defines a few plain classes that the index and the token pages use, such as `lede`, `note`, `toc`, `layers` and `layer-wide`. The tool's three files take their colors, lengths and fonts from their own `--ub-` custom properties, so a product's tokens do not change the look of the header, the sheet or a board.
 

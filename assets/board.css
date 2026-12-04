@@ -435,9 +435,11 @@ html:has(#zoom-50:checked) .board {
   padding: 2px;
 }
 
+/* A button keeps the browser's own font unless it is told otherwise, and these take the toolbar's label style. */
 .board-toolbar__button {
   min-width: 28px;
   padding: 2px 8px;
+  font: inherit;
   border-radius: var(--ub-radius);
   text-align: center;
 }
