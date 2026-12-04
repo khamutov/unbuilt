@@ -648,6 +648,21 @@ html:has(#zoom-50:checked) .board {
   pointer-events: none;
 }
 
+/* In comment mode, the outline of the element under the pointer. It is a box of the board's own, over the surface, and takes no pointer. */
+.board-target {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--ub-line);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.board-target[hidden] {
+  display: none;
+}
+
 .board-pin {
   position: absolute;
   top: -24px;

@@ -607,22 +607,24 @@
     return found;
   }
 
-  // What a click on the board points at: a point in a screen, or a point on the row. The pointer's place is measured against the
-  // iframe's own box on the page, which the canvas has scaled, and so it comes out in the pixels of the screen's own window.
-  function pointedAt(e) {
-    const row = e.target.closest(".board-flow");
+  // What a pointer is over: a row of the board and, in it, either a screen, with the point in the screen's own pixels and the element there,
+  // or the row alone, with the element of the board under the pointer. `at` is a pointer event, or an object with its target and place. The
+  // pointer's place is measured against the box of the iframe or the row on the page, which the canvas has scaled, and so it comes out in the
+  // pixels of the screen's own window. A click records what this finds and the pointer's outline draws the same, so that the element that
+  // is outlined is the element that is recorded.
+  function overWhat(at) {
+    const row = at.target.closest(".board-flow");
     const flow = row && flows.find((f) => f.section === row);
     if (!flow) return null;
     const measure = (el) => {
       const r = el.getBoundingClientRect();
       const k = r.width / el.offsetWidth || 1;
-      return { x: Math.round((e.clientX - r.left) / k), y: Math.round((e.clientY - r.top) / k) };
+      return { x: Math.round((at.clientX - r.left) / k), y: Math.round((at.clientY - r.top) / k) };
     };
-    const stage = e.target.closest(".board-frame__stage");
+    const stage = at.target.closest(".board-frame__stage");
     if (!stage) {
-      const { x, y } = measure(row);
-      const bare = e.target === row || e.target.matches(".board-flow__frames, .board-frame");
-      return { flow: flow.id, screen: null, width: null, theme: null, x, y, ...(bare ? { target: "", target_text: "" } : describe(e.target, review.limits)) };
+      const bare = at.target === row || at.target.matches(".board-flow__frames, .board-frame");
+      return { flow, shows: null, ...measure(row), el: bare ? null : at.target };
     }
     const shows = flow.frames.find((f) => f.stage === stage)?.screens.find((s) => s.iframe.offsetParent !== null);
     if (!shows) return null;
@@ -636,7 +638,16 @@
     } catch {
       // a screen of another origin cannot be read, and the comment keeps its point
     }
-    return { flow: flow.id, screen: shows.file, width: shows.width, theme: shows.theme, x, y, ...(el ? describe(el, review.limits, true) : { target: "", target_text: "" }) };
+    return { flow, shows, x, y, el };
+  }
+
+  // What a click on the board points at: a point in a screen, or a point on the row.
+  function pointedAt(e) {
+    const over = overWhat(e);
+    if (!over) return null;
+    const { flow, shows, x, y, el } = over;
+    const named = el ? describe(el, review.limits, shows !== null) : { target: "", target_text: "" };
+    return shows ? { flow: flow.id, screen: shows.file, width: shows.width, theme: shows.theme, x, y, ...named } : { flow: flow.id, screen: null, width: null, theme: null, x, y, ...named };
   }
 
   // The pins and the composer are on the board and not on the surface, so they keep their size at every zoom. Each frame the layout
@@ -649,6 +660,7 @@
       if (p.el.hidden !== hide) p.el.hidden = hide;
       p.el.style.transform = `translate(${view.x + marks[i].at.x * view.zoom}px, ${view.y + marks[i].at.y * view.zoom}px)`;
     });
+    paintTarget();
     if (!composer) return;
     const a = free();
     const w = composer.el.offsetWidth;
@@ -660,6 +672,55 @@
   }
 
   const pinLayer = make("div", "board-pins");
+
+  // In comment mode the board outlines the element under the pointer, so that the reviewer sees what a click will record before it does.
+  // The outline is a box of the board's own, laid over the surface, and nothing in the screen's document is touched, so the screen's
+  // styles cannot fight it and leaving comment mode leaves no trace in a screen. It follows the pointer, and the view moving under it.
+  const marker = make("div", "board-target");
+  marker.hidden = true;
+  pinLayer.append(marker);
+  let pointer = null; // where the pointer last was over the board, in the window's pixels
+  let paintQueued = false;
+  function paintTarget() {
+    const live = pointer && mode.drag === "comment" && !space && board.dataset.canvas !== "drag";
+    const under = live ? document.elementFromPoint(pointer.x, pointer.y) : null;
+    const over = under && !under.closest(OVERLAY) ? overWhat({ target: under, clientX: pointer.x, clientY: pointer.y }) : null;
+    let rect = null;
+    if (over?.el) {
+      const b = box();
+      const r = over.el.getBoundingClientRect();
+      if (!over.shows) rect = { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height };
+      else {
+        // the part of the element inside the screen's window, in the window's pixels, then on the board
+        const { iframe } = over.shows;
+        const f = iframe.getBoundingClientRect();
+        const k = f.width / iframe.offsetWidth || 1;
+        const [left, top] = [Math.max(0, r.left), Math.max(0, r.top)];
+        const [right, bottom] = [Math.min(iframe.offsetWidth, r.right), Math.min(iframe.offsetHeight, r.bottom)];
+        if (right > left && bottom > top) rect = { left: f.left - b.left + left * k, top: f.top - b.top + top * k, width: (right - left) * k, height: (bottom - top) * k };
+      }
+    }
+    if (!rect && marker.hidden) return;
+    marker.hidden = !rect;
+    if (rect) {
+      marker.style.transform = `translate(${rect.left}px, ${rect.top}px)`;
+      marker.style.width = `${rect.width}px`;
+      marker.style.height = `${rect.height}px`;
+    }
+  }
+  board.addEventListener("pointermove", (e) => {
+    pointer = { x: e.clientX, y: e.clientY };
+    if (mode.drag !== "comment" || paintQueued) return;
+    paintQueued = true;
+    requestAnimationFrame(() => {
+      paintQueued = false;
+      paintTarget();
+    });
+  });
+  board.addEventListener("pointerleave", () => {
+    pointer = null;
+    paintTarget();
+  });
   function pin(label, className, onclick) {
     const el = make("button", `board-pin ub-text-label-s ${className}`, label);
     el.type = "button";
@@ -770,6 +831,7 @@
     board.dataset.mode = on ? "comment" : "";
     commentButton.setAttribute("aria-pressed", String(on));
     if (!on) closeComposer();
+    paintTarget();
   }
   board.addEventListener("click", (e) => {
     if (mode.drag !== "comment" || space || e.button !== 0 || e.target.closest(`${OVERLAY}, a, button`)) return;

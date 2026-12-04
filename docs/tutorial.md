@@ -428,7 +428,7 @@ git commit -m "Draw the review screen"
 
 ## 10. Leave a review comment
 
-Now be the reviewer. On the Review board, pick **Light** in the **Theme** switch. Click **Comment** in the toolbar at the top right of the board, and click the banner **Two notes are late.** in the Wide frame. A form opens at the point. Type:
+Now be the reviewer. On the Review board, pick **Light** in the **Theme** switch. Click **Comment** in the toolbar at the top right of the board, and move the pointer over the Wide frame. A blue outline follows the pointer and shows the element a click will name. Click the banner **Two notes are late.** A form opens at the point. Type:
 
 ```
 Say which days are late.
