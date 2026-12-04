@@ -27,7 +27,7 @@ pub struct Pointed<'a> {
     pub nth: Option<Nth>,
 }
 
-/// The element's start tag in the source of its screen.
+/// The element in the source of its screen: where its start tag is, and the markup it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
     /// The screen's file from the design folder, such as `almanac/screens/month-notes.html`, with
@@ -38,6 +38,44 @@ pub struct Resolved {
     /// Counted from 1 in characters.
     pub column: usize,
     pub how: How,
+    /// The element as the file writes it, from its start tag to its end tag, with the file's own
+    /// line breaks and indentation. An element with no end tag of its own, such as a `li` that the
+    /// next `li` closes, ends where that next tag begins, without the white space before it.
+    pub markup: String,
+}
+
+/// The first lines of an element's markup, for a reader that has room for only so many.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Excerpt<'a> {
+    pub text: &'a str,
+    /// How many lines of the markup come after `text`.
+    pub omitted: usize,
+}
+
+impl Resolved {
+    /// The line of the file that the element's last character is on.
+    pub fn end_line(&self) -> usize {
+        self.line + self.markup.matches('\n').count()
+    }
+
+    /// The first `max` lines of the markup, and how many lines are left out.
+    pub fn excerpt(&self, max: usize) -> Excerpt<'_> {
+        let cut = self
+            .markup
+            .match_indices('\n')
+            .nth(max.saturating_sub(1))
+            .map(|(at, _)| at);
+        match cut {
+            Some(at) => Excerpt {
+                text: &self.markup[..at],
+                omitted: self.markup[at + 1..].matches('\n').count() + 1,
+            },
+            None => Excerpt {
+                text: &self.markup,
+                omitted: 0,
+            },
+        }
+    }
 }
 
 /// How sure the answer is. Only `AtItsPlace` is a claim that the page is as it was.
@@ -207,6 +245,11 @@ fn find(html: &str, file: String, pointed: Pointed<'_>) -> Result<Resolved, Unre
             line: element.line,
             column: element.column,
             how,
+            markup: html
+                .get(element.span.clone())
+                .unwrap_or_default()
+                .trim_end()
+                .to_owned(),
         })
     };
     let Some(nth) = pointed.nth else {
@@ -325,7 +368,8 @@ mod tests {
                 file: "p/screens/s.html".to_owned(),
                 line: 6,
                 column: 5,
-                how: How::AtItsPlace
+                how: How::AtItsPlace,
+                markup: r##"<a class="act" href="#">Write</a>"##.to_owned(),
             }
         );
         for (nth, text) in [(1, "Edit"), (8, "Write"), (10, "Write")] {
@@ -471,5 +515,124 @@ mod tests {
         let html = "<body>\n<template><a class=act>Edit</a></template>\n<a class=act>Edit</a>";
         let found = find_in(html, "Edit", Some((1, 1))).unwrap();
         assert_eq!((found.line, found.how), (3, How::AtItsPlace));
+    }
+
+    #[test]
+    fn an_element_is_given_as_the_markup_from_its_start_tag_to_its_end_tag() {
+        let html = "<body>\n<div class=\"card\">\n  <a class=act>Edit</a>\n  <p>one\n  two</p>\n</div>\n<br>";
+        let found = find(
+            html,
+            "p/screens/s.html".to_owned(),
+            Pointed {
+                selector: "div.card",
+                text: "",
+                nth: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            found.markup,
+            "<div class=\"card\">\n  <a class=act>Edit</a>\n  <p>one\n  two</p>\n</div>"
+        );
+        assert_eq!((found.line, found.end_line()), (2, 6));
+    }
+
+    #[test]
+    fn an_element_that_the_next_one_closes_ends_before_the_white_space_that_comes_first() {
+        let html = "<body>\n<ul>\n  <li class=row>one <b>a</b>\n  <li class=row>two\n</ul>";
+        let first = find(
+            html,
+            "f".to_owned(),
+            Pointed {
+                selector: "li.row",
+                text: "one",
+                nth: Some(Nth::new(1, 2).unwrap()),
+            },
+        )
+        .unwrap();
+        assert_eq!(first.markup, "<li class=row>one <b>a</b>");
+        let last = find(
+            html,
+            "f".to_owned(),
+            Pointed {
+                selector: "li.row",
+                text: "two",
+                nth: Some(Nth::new(2, 2).unwrap()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            last.markup, "<li class=row>two",
+            "ended by the end of its list"
+        );
+    }
+
+    #[test]
+    fn a_void_element_and_one_that_closes_itself_are_their_one_tag() {
+        let html = "<body>\n<img class=pic src=a.png>\n<span class=\"dot\"/>after";
+        for (selector, markup) in [
+            ("img.pic", "<img class=pic src=a.png>"),
+            ("span.dot", "<span class=\"dot\"/>"),
+        ] {
+            let found = find(
+                html,
+                "f".to_owned(),
+                Pointed {
+                    selector,
+                    text: "",
+                    nth: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(found.markup, markup);
+        }
+    }
+
+    #[test]
+    fn an_excerpt_keeps_the_first_lines_and_counts_those_left_out() {
+        let at = |markup: &str| Resolved {
+            file: "f".to_owned(),
+            line: 1,
+            column: 1,
+            how: How::AtItsPlace,
+            markup: markup.to_owned(),
+        };
+        let long = at("a\nb\nc\nd\ne");
+        assert_eq!(
+            long.excerpt(2),
+            Excerpt {
+                text: "a\nb",
+                omitted: 3
+            }
+        );
+        assert_eq!(
+            long.excerpt(4),
+            Excerpt {
+                text: "a\nb\nc\nd",
+                omitted: 1
+            }
+        );
+        assert_eq!(
+            long.excerpt(5),
+            Excerpt {
+                text: "a\nb\nc\nd\ne",
+                omitted: 0
+            }
+        );
+        assert_eq!(
+            long.excerpt(40),
+            Excerpt {
+                text: "a\nb\nc\nd\ne",
+                omitted: 0
+            }
+        );
+        assert_eq!(
+            at("one").excerpt(1),
+            Excerpt {
+                text: "one",
+                omitted: 0
+            }
+        );
+        assert_eq!(long.end_line(), 5);
     }
 }

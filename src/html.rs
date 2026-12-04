@@ -3,7 +3,8 @@
 //! attributes with and without quotes.
 //!
 //! It is a tokenizer and not a parser. It gives the start tags with their attributes, the end
-//! tags and the text, each with the line it starts on, and builds no tree. Where a page is broken
+//! tags and the text, each with the line it starts on and a tag with its place in the text, and
+//! builds no tree. Where a page is broken
 //! it stops reading: a start tag with no `>`, an end tag with no `>` and a comment with no end end
 //! the reading, and what follows is not read.
 //!
@@ -23,6 +24,7 @@
 /// A start tag, an end tag or a run of text.
 use crate::lines::Lines;
 use std::collections::HashMap;
+use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
@@ -34,10 +36,15 @@ pub enum Token {
         line: usize,
         /// The column of its `<` in that line, counted from 1 in characters.
         column: usize,
+        /// Where the tag is in the text, in bytes: from its `<` to the place after its `>`.
+        at: Range<usize>,
     },
     End {
         name: String,
         line: usize,
+        /// The same for an end tag. A start tag that ends in `/>` makes an end tag that is no
+        /// text, at the place after the `>`.
+        at: Range<usize>,
     },
     Text {
         text: String,
@@ -261,9 +268,14 @@ impl Reader<'_> {
             attrs: tag.attrs,
             line,
             column,
+            at: at..tag.end,
         });
         if tag.self_closing {
-            self.tokens.push(Token::End { name, line });
+            self.tokens.push(Token::End {
+                name,
+                line,
+                at: tag.end..tag.end,
+            });
         } else if name == "plaintext" {
             if let Some(rest) = self.text.get(tag.end..).filter(|rest| !rest.is_empty()) {
                 let line = self.line_of(tag.end);
@@ -289,6 +301,7 @@ impl Reader<'_> {
         self.tokens.push(Token::End {
             name: tag.name,
             line,
+            at: at..tag.end,
         });
         self.raw = None;
         Some(tag.end)
@@ -628,7 +641,7 @@ mod tests {
         let ends: Vec<(String, usize)> = tokenize("<a>\n</a\n>\n<br/></b>")
             .into_iter()
             .filter_map(|token| match token {
-                Token::End { name, line } => Some((name, line)),
+                Token::End { name, line, .. } => Some((name, line)),
                 _ => None,
             })
             .collect();

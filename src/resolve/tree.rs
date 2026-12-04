@@ -1,6 +1,7 @@
 //! The elements of a page as a browser makes them from its markup, so that a selector can pick
 //! one. It is built from the tokens of `html` and keeps what a pin's `target` needs: each
-//! element's name, attributes, parent, the line and column of its start tag, and the text in it.
+//! element's name, attributes, parent, the line and column of its start tag, where its markup is in
+//! the page, and the text in it.
 //!
 //! A browser also makes elements that the markup does not write, and closes elements that it does
 //! not close, and a count of the elements that a selector matches is only the browser's count if
@@ -28,6 +29,10 @@ pub struct Element {
     pub parent: Option<usize>,
     /// Whether a selector can match it: it is not inside a `template` or a `noscript`.
     pub in_document: bool,
+    /// The element as the page writes it, in bytes: from the `<` of its start tag to the end of its
+    /// end tag. An element that is closed with no end tag of its own, as a `li` is by the next one,
+    /// ends where the tag that closed it begins. A void element ends with its start tag.
+    pub span: Range<usize>,
     texts: Range<usize>,
 }
 
@@ -46,6 +51,7 @@ impl Tree {
                 texts: Vec::new(),
             },
             open: Vec::new(),
+            cursor: 0..0,
             html: false,
             head: false,
             body: false,
@@ -57,11 +63,13 @@ impl Tree {
                     attrs,
                     line,
                     column,
-                } => builder.start(name, attrs, line, column),
-                Token::End { name, .. } => builder.end(&name),
+                    at,
+                } => builder.start(name, attrs, line, column, at),
+                Token::End { name, at, .. } => builder.end(&name, at),
                 Token::Text { text, .. } => builder.text(text),
             }
         }
+        builder.cursor = html.len()..html.len();
         builder.close_to(0);
         builder.tree
     }
@@ -86,6 +94,9 @@ struct Builder {
     tree: Tree,
     /// The elements that are open, the innermost last.
     open: Vec<usize>,
+    /// Where the tag that is being read is in the page. An element that the tag closes, with no end
+    /// tag of its own, ends where the tag begins.
+    cursor: Range<usize>,
     html: bool,
     head: bool,
     body: bool,
@@ -188,7 +199,8 @@ const IMPLIED: &[Implied] = &[
 ];
 
 impl Builder {
-    fn start(&mut self, name: String, attrs: Attrs, line: usize, column: usize) {
+    fn start(&mut self, name: String, attrs: Attrs, line: usize, column: usize, at: Range<usize>) {
+        self.cursor = at;
         match name.as_str() {
             "html" => {
                 if !self.html {
@@ -224,13 +236,15 @@ impl Builder {
             self.push("tbody".to_owned(), Attrs::default(), line, column);
         }
         let void = VOID.contains(&name.as_str());
-        self.push(name, attrs, line, column);
+        let id = self.push(name, attrs, line, column);
         if void {
             self.close_to(self.open.len() - 1);
+            self.tree.elements[id].span.end = self.cursor.end;
         }
     }
 
-    fn end(&mut self, name: &str) {
+    fn end(&mut self, name: &str, at: Range<usize>) {
+        self.cursor = at;
         if matches!(name, "html" | "body") {
             return;
         }
@@ -239,7 +253,9 @@ impl Builder {
             .iter()
             .rposition(|id| self.tree.elements[*id].name == name)
         {
+            let id = self.open[depth];
             self.close_to(depth);
+            self.tree.elements[id].span.end = self.cursor.end;
         }
     }
 
@@ -298,11 +314,14 @@ impl Builder {
             .is_some_and(|id| self.tree.elements[*id].name == name)
     }
 
-    /// Closes the open element at `depth` and every one inside it.
+    /// Closes the open element at `depth` and every one inside it, each ending where the tag that
+    /// is being read begins. An end tag then moves the end of the element it names to its own end.
     fn close_to(&mut self, depth: usize) {
         while self.open.len() > depth {
             if let Some(id) = self.open.pop() {
-                self.tree.elements[id].texts.end = self.tree.texts.len();
+                let element = &mut self.tree.elements[id];
+                element.texts.end = self.tree.texts.len();
+                element.span.end = self.cursor.start;
             }
         }
     }
@@ -323,6 +342,7 @@ impl Builder {
             column,
             parent,
             in_document,
+            span: self.cursor.clone(),
             texts: at..at,
         });
         self.open.push(id);
