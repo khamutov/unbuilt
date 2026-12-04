@@ -277,14 +277,16 @@ fn route(state: &State, request: &Request, body: &mut ReadBody) -> Answer {
     }
     Answer::Reply(match request.method.as_str() {
         "GET" | "HEAD" => {
+            // Read before the file, so that a change announced while the file is read is one the
+            // page is told of again, and never one it misses.
+            let since = state.live.as_ref().map(|hub| hub.last());
             let found = match files::respond(state.design.root(), path) {
                 missing if missing.status == 404 && path == FAVICON => Response::no_content(),
                 found => found,
             };
-            if state.live.is_some() {
-                live::with_script(found)
-            } else {
-                found
+            match since {
+                Some(since) => live::with_script(found, &since),
+                None => found,
             }
         }
         _ => Response::not_allowed("GET, HEAD"),
@@ -295,6 +297,10 @@ fn route(state: &State, request: &Request, body: &mut ReadBody) -> Answer {
 /// gets the type and no events. A page of another site can ask for a stream and cannot read it,
 /// but it would hold a place until its browser gave up, so a request that names another origin is
 /// refused. A page of this server sends its own origin or none.
+///
+/// The last announcement the page knows of is the id of the last event of its stream, which a
+/// browser sends as `Last-Event-ID` when it asks again, or else `since` in the address, which the
+/// page's script puts there from the page.
 fn changes(state: &State, hub: &Arc<Hub>, request: &Request) -> Answer {
     if request.header("origin").is_some() && !origin_is_ours(state, request) {
         return Answer::Reply(Response::error(
@@ -302,8 +308,14 @@ fn changes(state: &State, hub: &Arc<Hub>, request: &Request) -> Answer {
             "this endpoint answers only the design's own page",
         ));
     }
+    let since = request.header("last-event-id").or_else(|| {
+        let (_, query) = request.target.split_once('?')?;
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("since="))
+    });
     Answer::Reply(match request.method.as_str() {
-        "GET" => match hub.subscribe() {
+        "GET" => match hub.subscribe(since) {
             Some(subscription) => return Answer::Stream(subscription),
             None => Response::error(
                 503,

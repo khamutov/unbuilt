@@ -1114,7 +1114,8 @@ struct Events {
 }
 
 enum Next {
-    Paths(Vec<String>),
+    /// An event, by its id and its JSON.
+    Event(String, Value),
     Closed,
     Quiet,
 }
@@ -1213,13 +1214,11 @@ impl Events {
                 }
                 assert_eq!(data.len(), 1, "one line of data: {text:?}");
                 let json: Value = serde_json::from_str(data[0]).unwrap();
-                let paths = json["paths"]
-                    .as_array()
-                    .unwrap_or_else(|| panic!("no paths in {text:?}"))
-                    .iter()
-                    .map(|p| p.as_str().unwrap().to_owned())
-                    .collect();
-                return Next::Paths(paths);
+                let id = text
+                    .lines()
+                    .find_map(|l| l.strip_prefix("id: "))
+                    .unwrap_or_else(|| panic!("no id in {text:?}"));
+                return Next::Event(id.to_owned(), json);
             }
             if Instant::now() >= deadline {
                 return Next::Quiet;
@@ -1236,19 +1235,27 @@ impl Events {
         }
     }
 
-    /// The paths of the next event, which must come within `LONG`.
-    fn paths(&mut self) -> Vec<String> {
+    /// The id and the JSON of the next event, which must come within `LONG`.
+    fn event(&mut self) -> (String, Value) {
         match self.next(LONG) {
-            Next::Paths(paths) => paths,
+            Next::Event(id, json) => (id, json),
             Next::Closed => panic!("the stream closed, and no event came"),
             Next::Quiet => panic!("no event came within {LONG:?}"),
         }
     }
 
+    /// The paths of the next event, which must come within `LONG` and name every path that
+    /// changed.
+    fn paths(&mut self) -> Vec<String> {
+        let (_, json) = self.event();
+        assert_eq!(json.get("stale"), None, "{json}");
+        serde_json::from_value(json["paths"].clone()).unwrap()
+    }
+
     fn no_event_within(&mut self, within: Duration) {
         match self.next(within) {
             Next::Quiet => {}
-            Next::Paths(paths) => panic!("an event came that should not have: {paths:?}"),
+            Next::Event(_, json) => panic!("an event came that should not have: {json}"),
             Next::Closed => panic!("the stream closed"),
         }
     }
@@ -1492,7 +1499,84 @@ fn a_page_that_reloads_does_not_leave_streams_behind() {
     }
 }
 
-const SCRIPT_OPEN: &str = "<script>";
+/// The id of the last change before the page was sent, which its script names.
+fn since_of(page: &Reply) -> String {
+    let text = page.text();
+    let at = text.find(SCRIPT_OPEN).unwrap() + SCRIPT_OPEN.len() + 1;
+    let end = at + text[at..].find('"').unwrap();
+    text[at..end].to_owned()
+}
+
+fn events_since(port: u16, since: &str) -> Events {
+    try_events(call(port, "GET", &format!("/__changes?since={since}"))).unwrap()
+}
+
+/// A page starts to listen a while after it was sent. A change announced in between is told to its
+/// stream first, as one event that names every path that changed after the page was sent, with the
+/// id of the last change. The browser names the last event it had when it asks again, and that is
+/// what counts then.
+#[test]
+fn a_stream_that_starts_after_a_change_hears_of_it_first() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let port = server.port();
+    let mut early = open_events(port);
+    let page = since_of(&get(port, "/almanac/boards/demo.html"));
+    events_since(port, &page).no_event_within(Duration::from_millis(300));
+
+    tree.put("almanac/screens/new.html", "<p>new</p>");
+    let (first, _) = early.event();
+    tree.put("almanac/a.css", "a { margin: 0 }");
+    let (last, _) = early.event();
+    assert_ne!(first, last);
+    assert_eq!(since_of(&get(port, "/almanac/index.html")), last);
+
+    let mut late = events_since(port, &page);
+    assert_eq!(
+        late.event(),
+        (
+            last.clone(),
+            json!({ "paths": ["almanac/a.css", "almanac/screens/new.html"] })
+        ),
+        "one event with both paths, in path order"
+    );
+    late.no_event_within(Duration::from_millis(300));
+    events_since(port, &last).no_event_within(Duration::from_millis(300));
+
+    let mut again = try_events(
+        call(port, "GET", &format!("/__changes?since={page}")).header("Last-Event-ID", &first),
+    )
+    .unwrap();
+    assert_eq!(
+        again.event(),
+        (last, json!({ "paths": ["almanac/a.css"] })),
+        "the last event the browser had counts, and not the address"
+    );
+}
+
+/// A stream that names a change the server cannot place, as one of the server before a restart, is
+/// told that what it missed is not known, so that its page reloads.
+#[test]
+fn a_stream_that_names_a_change_of_another_server_is_told_it_is_stale() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let other = start_live(&tree);
+    let port = server.port();
+    let before = since_of(&get(other.port(), "/almanac/index.html"));
+    let mut events = events_since(port, &before);
+    assert_eq!(
+        events.event(),
+        (
+            since_of(&get(port, "/almanac/index.html")),
+            json!({ "paths": [], "stale": true })
+        )
+    );
+    tree.put("almanac/a.css", "a { margin: 0 }");
+    assert_eq!(events.paths(), ["almanac/a.css"], "and then it hears on");
+}
+
+/// How the script that a live server adds to a page begins.
+const SCRIPT_OPEN: &str = "<script data-since=";
 
 #[test]
 fn a_live_server_adds_its_script_to_html_and_to_nothing_else() {
@@ -1548,7 +1632,7 @@ fn a_live_server_adds_its_script_to_html_and_to_nothing_else() {
     );
     let index = get(live.port(), "/almanac/index.html").text();
     assert!(
-        index.starts_with("<p>index</p><script>"),
+        index.starts_with(&format!("<p>index</p>{SCRIPT_OPEN}")),
         "a page with no body ends with it"
     );
 

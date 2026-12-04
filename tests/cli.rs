@@ -389,7 +389,7 @@ fn serve_updates_open_pages_unless_it_is_told_not_to_with_no_reload() {
     let live = serving(&folder, &[]);
     let page = ask(live.port, "GET", "/almanac/boards/demo.html");
     assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
-    assert!(page.contains("<script>") && page.contains("unbuilt:change"));
+    assert!(page.contains("<script data-since=") && page.contains("unbuilt:change"));
     let stream = ask(live.port, "HEAD", "/__changes");
     assert!(stream.starts_with("HTTP/1.1 200 OK"), "{stream}");
     assert!(stream.contains("Content-Type: text/event-stream"));
