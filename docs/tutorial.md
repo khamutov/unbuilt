@@ -380,6 +380,8 @@ Write the board `acme/boards/review.html`. It has one row, and the row has two f
 </html>
 ```
 
+The `width` and the `height` of an iframe are the size of the window that its frame stands for, and the `height` is also the least height of the frame. This screen is short, so 280 and 260 hold all of it. A real screen is often taller than its window. Under `unbuilt serve`, the board then makes the frame as tall as the page, so you write the height of the window, such as 800 for a desktop window, and measure nothing. [The height of a frame](boards.md#the-height-of-a-frame) says how.
+
 Open `acme/index.html`. In `<section id="screens">`, add this line after the line of Day:
 
 ```html

@@ -102,7 +102,7 @@ It reads `unbuilt.toml` and writes every generated file of every product, and ea
 </section>
 ```
 
-6. Set each frame's `height` so that the whole screen fits at that width, with no scrollbar and little empty space below. With a browser, open the board and read the bottom edge of the screen's content in the frame. Without one, start from the height of a similar screen on the board. Write the same size in `board-frame__size`.
+6. Set each frame's `height` to the height of the window that the frame stands for, such as 800 for a desktop window. Do not measure the screen. When the page is taller than the window, `board.js` makes the frame as tall as the page under `unbuilt serve`, so no frame scrolls, and the caption and the list of screens show the size the frame has. Write the window's size, as `width x height`, in `board-frame__size`.
 7. Run the loop. A new board changes the header of every board, because the header lists the boards.
 
 ## The rules of the check

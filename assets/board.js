@@ -1,7 +1,8 @@
 // The design's one script. It makes a board a canvas, as a design tool has one: the whole board is a single surface that a
 // transform moves and scales, so nothing stops at an edge and the text scales with the frames. A list of the board's flows
 // and frames, which this script builds from the markup, flies the view to a place. A reviewer pins comments on the screens,
-// and the comments are kept in a file in git. Without this file a board still scrolls, its switches work, and a frame takes clicks.
+// and the comments are kept in a file in git. A frame grows to the height of its page, so that no frame scrolls. Without this file a
+// board still scrolls, its switches work, and a frame takes clicks.
 "use strict";
 {
   const board = document.querySelector(".board");
@@ -20,8 +21,9 @@
     "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], or the arrow keys, step between flows. C adds comments to the screens, and Esc leaves that.";
 
   // The one state of the canvas. A point of the board's layout, in the world, is drawn at (x + wx * zoom, y + wy * zoom)
-  // from the top left of the board's box. Everything that moves the view goes through setView or fly, and apply draws it.
-  const view = { x: 0, y: 0, zoom: 1 };
+  // from the top left of the board's box. Everything that moves the view goes through setView or fly, and apply draws it. `fit` is
+  // the rectangle that the view was last fitted to, or null once a person has moved it, which is what a frame that grows needs to know.
+  const view = { x: 0, y: 0, zoom: 1, fit: null };
   // What a plain press and a drag does. Another mode sets it to something else. Space and the middle button pan in every mode.
   const mode = { drag: "pan" };
 
@@ -41,7 +43,8 @@
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
-  // The layout's rectangle round some elements, which the transform does not touch. The canvas is the offset parent of every flow and frame.
+  // The layout's rectangle round some elements, which the transform does not touch. The canvas is the offset parent of every flow and
+  // frame. The rectangle remembers its elements, so that it can be taken again when they have grown.
   const bounds = (els) => {
     const x = Math.min(...els.map((el) => el.offsetLeft));
     const y = Math.min(...els.map((el) => el.offsetTop));
@@ -50,10 +53,12 @@
       y,
       width: Math.max(...els.map((el) => el.offsetLeft + el.offsetWidth)) - x,
       height: Math.max(...els.map((el) => el.offsetTop + el.offsetHeight)) - y,
+      els,
     };
   };
 
-  // What the board holds, read from its markup: a flow has an id and a title, and a frame has a name and a size.
+  // What the board holds, read from its markup: a flow has an id and a title, and a frame has a name and a size. The size is what the
+  // author wrote, and `sizeEl` and `listed`, its caption and its row in the list, show what the frame measures once it has grown.
   const text = (el, fallback = "") => (el ? el.textContent.replace(/\s+/g, " ").trim() : fallback);
   const flows = [...canvas.querySelectorAll(".board-flow")].map((section) => {
     const head = section.querySelector(".board-flow__head") ?? section;
@@ -68,12 +73,16 @@
         width: Number(iframe.getAttribute("width")),
         theme: iframe.dataset.pin ?? null,
         copy: null, // the iframe that is loading to take this one's place
+        sized: null, // the page whose height the iframe was last given
       })),
       name: text(figure.querySelector(".board-frame__name"), "Frame"),
       size: text(figure.querySelector(".board-frame__size")),
+      sizeEl: figure.querySelector(".board-frame__size"),
+      listed: null,
     }));
-    return { id: section.id, section, title: text(head.querySelector("h2"), section.id), frames, rect: () => bounds([head, ...frames.map((f) => f.figure)]) };
+    return { id: section.id, section, head, title: text(head.querySelector("h2"), section.id), frames, rect: () => bounds([head, ...frames.map((f) => f.figure)]) };
   });
+  for (const frame of flows.flatMap((flow) => flow.frames)) for (const screen of frame.screens) screen.frame = frame;
 
   // The view, drawn and moved.
   let queued = false;
@@ -87,12 +96,13 @@
   };
   function setView(to) {
     flight = null;
-    Object.assign(view, to);
+    Object.assign(view, { fit: null }, to);
     schedule();
   }
   function fly(to) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setView(to);
     flight = { from: { ...view }, to, start: performance.now() };
+    view.fit = to.fit ?? null;
     schedule();
   }
   function tick(now) {
@@ -148,7 +158,7 @@
   function fitting(r) {
     const a = free();
     const zoom = clamp(Math.min((a.width - 2 * AIR) / r.width, (a.height - 2 * AIR) / r.height), MIN, 1);
-    return { x: a.left + (a.width - r.width * zoom) / 2 - r.x * zoom, y: (a.height - r.height * zoom) / 2 - r.y * zoom, zoom };
+    return { x: a.left + (a.width - r.width * zoom) / 2 - r.x * zoom, y: (a.height - r.height * zoom) / 2 - r.y * zoom, zoom, fit: r };
   }
   // A zoom that keeps the point p of the box on the same place of the layout.
   function zoomAt(p, zoom) {
@@ -158,7 +168,7 @@
   }
   const zoomBy = (factor) => zoomAt(middle(), view.zoom * factor);
   const panBy = (dx, dy) => setView({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });
-  const fitBoard = () => fly(fitting({ x: 0, y: 0, width: canvas.offsetWidth, height: canvas.offsetHeight }));
+  const fitBoard = () => fly(fitting(bounds([canvas])));
 
   // A place in the address is a flow's id. A click on a flow or on a frame sets it, so that the address is a link to where the person is.
   const place = () => flows.find((flow) => `#${flow.id}` === location.hash);
@@ -272,7 +282,8 @@
     const frames = make("ol", "board-panel__frames");
     for (const f of flow.frames) {
       const go = button("board-panel__frame ub-text-body-s", f.name, `Go to ${f.name} of ${flow.title}`, () => goFrame(f, flow));
-      go.append(make("span", "board-panel__size ub-text-mono-s", f.size));
+      f.listed = make("span", "board-panel__size ub-text-mono-s", f.size);
+      go.append(f.listed);
       const li = make("li", "board-panel__item");
       li.append(go);
       frames.append(li);
@@ -342,7 +353,8 @@
   board.addEventListener("pointerdown", (e) => {
     if (e.target.closest(OVERLAY) || !panning(e)) return;
     flight = null;
-    press = { id: e.pointerId, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    view.fit = null; // a press that stops a fly leaves the view where it is, and it stays there when a frame grows
+    press ={ id: e.pointerId, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
   });
   addEventListener("pointermove", (e) => {
     if (!press || e.pointerId !== press.id) return;
@@ -984,9 +996,13 @@
     radio.addEventListener("change", () => {
       carryTheme();
       schedule();
+      reveal();
     });
   }
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", schedule);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    schedule();
+    reveal();
+  });
   addEventListener("resize", schedule);
   addEventListener("load", schedule);
   // The list is read again when its file changes, as when an agent answers, and when the reviewer comes back to the window. A form that is
@@ -1026,6 +1042,124 @@
   const screens = flows.flatMap((flow) => flow.frames.flatMap((frame) => frame.screens));
   let epoch = 0;
 
+  // The height of a frame. The height that an author writes is the height of the window that the frame stands for, and the frame is never
+  // shorter. A screen whose page is taller than that window would scroll inside its frame, so the frame grows to its page. The script reads
+  // the iframe's document to know the page, which it can for a page of the server that serves the board and for no other. A page of another
+  // origin, or a file of the disk, is left at the height that was written.
+  const marks = flows.flatMap((flow) => [flow.head, ...flow.frames.map((frame) => frame.figure)]);
+
+  // The page in an iframe that has loaded and has a layout, or null: it is still loading, its theme is not in force, or it cannot be read.
+  function pageOf(iframe) {
+    try {
+      const doc = iframe.contentDocument;
+      return doc && doc.readyState === "complete" && doc.location.href !== "about:blank" && iframe.offsetParent !== null ? doc : null;
+    } catch {
+      return null;
+    }
+  }
+  const sized = (screen) => screen.sized !== null && screen.sized === screen.iframe.contentDocument;
+
+  // The page is measured with the iframe at the height that was written, so that a page that fills its window, with a body of 100vh, answers
+  // with the window and does not chase the frame. A scrollbar that the page needs takes width from its window and may make lines wrap that
+  // do not wrap once the frame is tall enough, so the first pass turns the scrollbar off and measures the page as the frame will show it. A
+  // browser that ignores that measures the page with its scrollbar, and the frame is then taller than its page, and never shorter. A frame
+  // that has grown is looked at once more at its new height, and grows again if its page is still taller. That is the last pass for a load.
+  function fit(screen) {
+    const { iframe } = screen;
+    const doc = pageOf(iframe);
+    const least = Number(iframe.getAttribute("height"));
+    if (!doc || screen.sized === doc) return;
+    screen.sized = doc;
+    if (!(least > 0)) return; // a height that is not a number of pixels is not a window to grow from
+    const page = () => doc.scrollingElement?.scrollHeight ?? 0;
+    const scrolling = iframe.getAttribute("scrolling");
+    iframe.style.removeProperty("height");
+    iframe.setAttribute("scrolling", "no");
+    const first = page();
+    if (scrolling === null) iframe.removeAttribute("scrolling");
+    else iframe.setAttribute("scrolling", scrolling);
+    if (first <= least) return;
+    iframe.style.height = `${first}px`;
+    const second = page();
+    if (second > first) iframe.style.height = `${second}px`;
+  }
+
+  // The two iframes of a frame are one window in two themes. The one that cannot be measured yet, because its theme is not in force, stands
+  // at the height of the other until it can, so that a switch of theme does not move the board.
+  function lend(frame) {
+    const from = frame.screens.find(sized);
+    if (!from) return;
+    for (const to of frame.screens) if (!sized(to)) to.iframe.style.height = from.iframe.style.height;
+  }
+
+  // A change to the layout under the view, as a frame that grows is, must not move what a person looks at. The place under the middle of
+  // the free window is held to the nearest head or frame, and whatever shifts that element pans the view the other way. It does not matter
+  // whether the frame that grew is above that element or to its left, as the element is read in both directions. A view that rests at a
+  // fit is fitted again to what it fitted, so that a row stays whole in the window while its frames load. Only the heads and the frames
+  // are read, and only when a frame has changed.
+  function steady(change) {
+    const a = free();
+    const m = toWorld({ x: a.left + a.width / 2, y: a.height / 2 });
+    const gap = (el) => Math.hypot(Math.max(el.offsetLeft - m.x, 0, m.x - el.offsetLeft - el.offsetWidth), Math.max(el.offsetTop - m.y, 0, m.y - el.offsetTop - el.offsetHeight));
+    let held = null;
+    let least = Infinity;
+    if (!view.fit) {
+      for (const el of marks) {
+        const d = gap(el);
+        if (d < least) [held, least] = [el, d];
+      }
+    }
+    const [left, top] = held ? [held.offsetLeft, held.offsetTop] : [0, 0];
+    change();
+    if (view.fit) {
+      const to = fitting(bounds(view.fit.els));
+      const now = flight ? flight.to : view;
+      if (Math.abs(to.x - now.x) + Math.abs(to.y - now.y) + Math.abs(to.zoom - now.zoom) > 0.01) fly(to);
+    } else if (held && (held.offsetLeft !== left || held.offsetTop !== top)) {
+      const [dx, dy] = [(held.offsetLeft - left) * view.zoom, (held.offsetTop - top) * view.zoom];
+      view.x -= dx;
+      view.y -= dy;
+      if (press) [press.vx, press.vy] = [press.vx - dx, press.vy - dy]; // a drag goes on from where the view was when it began
+      schedule();
+    }
+  }
+
+  // The size that a person reads is the one the frame has now, in its caption and in the list of screens. The markup keeps what the author
+  // wrote, and the frame shows that again while it stands at the height that was written.
+  function label(frame) {
+    const screen = frame.screens.find((s) => s.iframe.offsetParent !== null) ?? frame.screens[0];
+    if (!screen) return;
+    const height = screen.iframe.offsetHeight;
+    const words = height === Number(screen.iframe.getAttribute("height")) || !screen.width ? frame.size : `${screen.width} x ${height}`;
+    for (const el of [frame.sizeEl, frame.listed]) if (el && el.textContent !== words) el.textContent = words;
+  }
+
+  // The screens in the list that can be measured and have not been, measured in one change to the layout.
+  function settle(list) {
+    const todo = list.filter((screen) => {
+      const doc = pageOf(screen.iframe);
+      return doc && screen.sized !== doc;
+    });
+    if (!todo.length) return;
+    const frames = [...new Set(todo.map((screen) => screen.frame))];
+    steady(() => {
+      todo.forEach(fit);
+      frames.forEach(lend);
+    });
+    frames.forEach(label);
+  }
+  // A frame whose theme was not in force has no layout to measure, so it is measured when it first shows. The theme that shows may have
+  // another size, so each frame says its size again.
+  function reveal() {
+    settle(screens);
+    flows.forEach((flow) => flow.frames.forEach(label));
+  }
+  const watch = (screen, iframe) =>
+    iframe.addEventListener("load", () => {
+      if (screen.iframe === iframe) settle([screen]);
+    });
+  screens.forEach((screen) => watch(screen, screen.iframe));
+
   // A frame is drawn again by a copy of its iframe that loads out of sight, beside the old one. The copy shows and the old one goes when it
   // has loaded, so the old drawing stays until the new one is ready and the frame does not flash. The copy has the old one's attributes,
   // and with them its pin.
@@ -1048,19 +1182,26 @@
     const copy = old.cloneNode(false);
     copy.loading = "eager"; // it is not near the view, or its theme is not in force, and it must load anyway
     Object.assign(copy.style, { position: "absolute", visibility: "hidden" });
+    watch(screen, copy);
     copy.addEventListener(
       "load",
       () => {
         if (screen.copy !== copy) return;
         screen.copy = null;
-        for (const [name, value] of [["style", style], ["loading", loading]]) {
-          if (value === null) copy.removeAttribute(name);
-          else copy.setAttribute(name, value);
-        }
-        const focused = document.activeElement === old;
-        old.remove(); // the copy is not moved: an iframe that moves in the page loads again
-        screen.iframe = copy;
-        if (focused) copy.focus();
+        // the page of the copy may be taller or shorter than the old one was, and the frame takes the height of the new page in this one change
+        steady(() => {
+          for (const [name, value] of [["style", style], ["loading", loading]]) {
+            if (value === null) copy.removeAttribute(name);
+            else copy.setAttribute(name, value);
+          }
+          const focused = document.activeElement === old;
+          old.remove(); // the copy is not moved: an iframe that moves in the page loads again
+          screen.iframe = copy;
+          if (focused) copy.focus();
+          fit(screen);
+          lend(screen.frame);
+        });
+        label(screen.frame);
         schedule();
       },
       { once: true },
@@ -1151,5 +1292,6 @@
     Object.assign(view, { x: a.left + Math.max(0, (a.width - canvas.offsetWidth * zoom) / 2), y: 0, zoom });
   }
   apply();
+  settle(screens);
   startComments();
 }

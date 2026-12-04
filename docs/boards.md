@@ -60,10 +60,10 @@ A board links `../tokens.css`, `../themes.css`, `../site.css` and `../board.css`
 | `section.board-flow` with an `id` | A row, which is one state of a flow. The check wants a unique `id`. `board.js` flies to it from the address, and a comment names it. |
 | The first `h1` of the page | The name of the board in the list of boards. A board with no `h1` is named by its file. See [moving between boards](#moving-between-boards). |
 | The `h2` of a row | The check wants text in it. The list of screens shows it. |
-| `figure.board-frame` | One frame. Its `.board-frame__name` and `.board-frame__size` name it in the list of screens. |
+| `figure.board-frame` | One frame. Its `.board-frame__name` and `.board-frame__size` name it in the list of screens. With `board.js`, the size shows the size the frame has now. |
 | `.board-frame__open` with `data-pin` | A link that opens the screen full-window, in the theme the board shows. |
 | `.board-frame__stage` | The box that holds the two iframes. A pin on a screen is measured from its corner. |
-| `iframe` with `data-pin`, `src`, `title`, `width` and `height` | The check holds it to [the rule `frame`](check.md#frame). The `width` is the width of the window, and the comment check matches a comment's frame by `src`, `width` and `data-pin`. |
+| `iframe` with `data-pin`, `src`, `title`, `width` and `height` | The check holds it to [the rule `frame`](check.md#frame). The `width` is the width of the window, and the `height` is the height of the window and the least height of the frame, as [the height of a frame](#the-height-of-a-frame) says. The comment check matches a comment's frame by `src`, `width` and `data-pin`. |
 
 A board is listed in the `<section id="screens">` of the product's index, and every screen is shown by a frame on some board. See [the rule `board`](check.md#board).
 
@@ -73,7 +73,7 @@ A frame could hold a copy of the screen's markup. It holds an iframe of the scre
 
 The Theme switch in the header cannot reach into an iframe, which is another document. So a frame is drawn twice, one iframe pinned to each theme by the end of its address, `#pin-light` or `#pin-dark`. `themes.css` reads the pin with `:target` on the screen's pin element, so the screen draws that theme whatever the viewer's system is. The board marks each iframe with `data-pin`, and `themes.css` hides the iframes of the theme that is not in force. The cost is a second document for each frame. The example sets `loading="lazy"`, which lets a browser put off an iframe that is hidden.
 
-A screen that grows taller than its frame gets a scrollbar, which takes width from the window and can change how lines wrap. The example sets each frame's `height` so that the whole screen fits.
+A screen that is taller than its window would scroll inside its frame, and a scrollbar takes width from the window and can change how lines wrap. So with `board.js` a frame grows to the height of its page, and an author writes the height of the window, such as 800 for a desktop window, and does not measure the screen. See [the height of a frame](#the-height-of-a-frame).
 
 ## The theme and zoom switches
 
@@ -135,9 +135,20 @@ The grid of the ground belongs to the surface. A cell is 24 layout pixels, so it
 
 A press moves nothing until the pointer has moved 4 pixels, so a click is still a click. No key acts while Ctrl, Cmd or Alt is held, or while a text field has the focus. A key that the focused control acts on does what the browser does with it. Space presses a focused button, checks a focused radio button or check box, and starts no pan. An arrow key on a focused radio button or slider moves it.
 
+### The height of a frame
+
+The `height` of an iframe is the height of the window that the frame stands for, such as 800 for a desktop window, and it is the least height of the frame. When the page of a screen is taller than that window, the script makes the frame as tall as the page. No frame scrolls, and no scrollbar takes width from a screen. A screen that lays itself out to its window, such as a body of `100vh` with a box inside that scrolls, has a page that is not taller than its window, so its frame keeps the `height`.
+
+- **What it reads.** The script reads the document of the iframe, which it can for a screen of the server that serves the board. It cannot for a board opened from a file, or for a screen of another origin. Then it does nothing, and the frame has the `height` that was written.
+- **When.** When an iframe has loaded, when a change to a screen draws a frame again, and when a frame first shows after its theme was not in force. An iframe that is not shown has no layout to measure, so until then it stands at the height of the iframe of the other theme. There is no observer. A frame is measured once for each load of its screen.
+- **How.** The page is measured with the iframe at the height that was written and with its scrollbar off. So a rule such as `100vh` cannot chase the frame, and a scrollbar cannot make lines wrap that do not wrap once the frame is tall enough. The script then looks once more at the frame's new height, and grows it again if the page is still taller. A load takes at most two looks. A browser that ignores the scrollbar switch measures the page with its scrollbar, and the frame comes out taller than its page and never shorter.
+- **The size.** The size in the caption, `.board-frame__size`, and in the list of screens is the size the frame has now, such as `1280 x 1420`. The markup keeps what the author wrote, and the caption shows that again while the frame stands at the height that was written.
+- **The view stays.** Frames load as they come near the view, so a frame can grow while a person looks at another part of the board. The board keeps the place under the middle of the free part of the window where it is. It reads the nearest row title or frame before the change and after it, and pans the view by what that element moved, whether the frame that grew is above it or beside it. A view that was fitted, by an address, a click in the list, **Fit** or a key, and has not moved since, is fitted again to the same row, frame or board, so that a row stays whole in the window while its frames load. A pan, a zoom or a press on the board ends that.
+- **Pins.** A pin is measured from the corner of the frame in the screen's own pixels, so a frame that grows downward does not move it.
+
 ### The list of screens
 
-The script builds a list at the left of the board from the board's markup, so a board holds no list of its own. The list names each row by its `h2`, and under it each frame by its name and size. It starts open when the board is 720 pixels wide or more, and its head, **Screens**, closes and opens it. A click on a row or a frame flies the view to it, fitted to the free part of the window, at no more than 100%. The row nearest the middle of the view is marked with `aria-current`. A fly takes 260 milliseconds, and it is a jump when the viewer's system asks for reduced motion.
+The script builds a list at the left of the board from the board's markup, so a board holds no list of its own. The list names each row by its `h2`, and under it each frame by its name and the size the frame has now. It starts open when the board is 720 pixels wide or more, and its head, **Screens**, closes and opens it. A click on a row or a frame flies the view to it, fitted to the free part of the window, at no more than 100%. The row nearest the middle of the view is marked with `aria-current`. A fly takes 260 milliseconds, and it is a jump when the viewer's system asks for reduced motion.
 
 ### The toolbar
 
@@ -160,7 +171,7 @@ While `unbuilt serve` runs, a board shows a change to the folder without a reloa
 | Another page, such as a screen that no frame here shows, a component page, another board or the index, the comment file of another board, or a `.json`, `.md`, `.toml` or `.txt` file | Nothing. |
 | Nothing is known, as after the server stopped and started again | The page reloads. |
 
-A frame is not replaced by a reload. A copy of its iframe loads out of sight beside it, takes its place when it has loaded, and the old one goes. So the old drawing stays until the new one can be drawn, and the frame does not flash. A frame that has not started to load, because it is far from the view or its theme is not in force, is left to load when it is needed, and then it loads the file as it is. Nothing moves the canvas or takes the focus, and a frame that had the focus gets it back.
+A frame is not replaced by a reload. A copy of its iframe loads out of sight beside it, takes its place when it has loaded, and the old one goes. So the old drawing stays until the new one can be drawn, and the frame does not flash. The frame takes the height of the new page in the same step, so a screen that you make taller grows its frame while the view stays where it is. A frame that has not started to load, because it is far from the view or its theme is not in force, is left to load when it is needed, and then it loads the file as it is. Nothing moves the canvas or takes the focus, and a frame that had the focus gets it back.
 
 A form that is open in the list of comments is not touched. Its text, its entry and its pin stay as they are while the file changes under it, and the list reads the file again when the form is saved or closed.
 
@@ -168,4 +179,4 @@ A server run with `--no-reload` announces nothing, and a board opened from disk 
 
 ## A board without the script
 
-With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, and its grid is a fixed 24 pixels that scrolls with the content. The Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing. The list of boards is a row of links under the header.
+With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, and its grid is a fixed 24 pixels that scrolls with the content. The Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. A frame has the `height` that was written, and scrolls inside when its screen is taller. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing. The list of boards is a row of links under the header.

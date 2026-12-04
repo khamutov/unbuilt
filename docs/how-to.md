@@ -53,7 +53,7 @@ To add a second product, run `unbuilt init design acme-web --prefix aw-`. `acme-
 3. Copy the markup of each component from its page. Link to another screen by its file. Write a link to a screen that is not drawn as `href="#"` with `title="Not drawn yet"`.
 4. Choose the board of the screen's flow. To start a new board, copy `boards/month.html`, keep its chrome markers and its `<script src="../board.js"></script>`, give it an `<h1>`, which names it in the list of boards, and link it in `<section id="screens">` of the index. The order of the links is the order of the list.
 5. Add a row for the screen to the board. A row is a `<section class="board-flow">` with an `id` and an `<h2>`. In it, add a frame for each width. A frame has two iframes of the screen, one with `data-pin="light"` and `#pin-light` at the end of its `src`, and one with `data-pin="dark"` and `#pin-dark`. [The markup of a board](boards.md#the-markup-of-a-board) shows a whole row.
-6. Set the `height` of each frame's iframes so that the whole screen fits at that width.
+6. Set the `height` of each frame's iframes to the height of the window the frame stands for, such as 800 for a desktop window. Do not measure the screen. When the screen is taller, `board.js` grows the frame to the page, as [the height of a frame](boards.md#the-height-of-a-frame) says.
 7. If you made a new board, run `unbuilt generate .`. It adds the board to the list in the header of every board.
 8. Run `unbuilt check .`. The rule `board` fails until a frame shows the new screen.
 9. Open the board with `unbuilt serve .`. Look at each frame in both themes, and open the screen full-window.

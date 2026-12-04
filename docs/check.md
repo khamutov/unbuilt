@@ -136,6 +136,8 @@ An `<iframe>` sits only on a board. On a board, each iframe meets these rules:
 - It has `data-pin="light"` and an address that ends in `#pin-light`, or `data-pin="dark"` and an address that ends in `#pin-dark`.
 - It has a twin pinned to the other theme, with the same screen, `width` and `height`.
 
+The check has no browser, so it does not know how tall a page is, and it does not hold `height` to the page. `height` is the height of the window that the frame stands for. With `board.js`, a frame whose page is taller than that grows to it. See [the height of a frame](boards.md#the-height-of-a-frame).
+
 ```
 almanac/boards/month.html:75: [frame] a frame is pinned to a theme: data-pin is light or dark, and the address ends in #pin-light or #pin-dark to match, not data-pin="light" on #pin-dark
 almanac/boards/month.html:74: [frame] the frame of month-empty.html at 1280 x 680 has no frame pinned to dark beside it
