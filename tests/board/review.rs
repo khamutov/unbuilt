@@ -2,7 +2,7 @@
 //! screen file that the board shows without a reload. One test of each, which shows what a test of
 //! that part reads and does.
 
-use crate::browser::{Browser, Modifiers};
+use crate::browser::Browser;
 use crate::support::{Board, Site, eventually};
 use serde_json::Value;
 
@@ -40,40 +40,6 @@ pub fn a_click_selects_an_element_and_the_server_holds_it(browser: &Browser) {
         "{held}"
     );
     assert_eq!(held["target_text"], "Edit", "{held}");
-}
-
-/// In comment mode, a click on a screen opens a form at that place, and saving it adds a line for
-/// the comment to the board's comment file.
-pub fn comment_mode_adds_a_line_to_the_comment_file(browser: &Browser) {
-    let mut board = Board::open(browser, Site::example(), MONTH);
-    board.loaded();
-    board.press("c");
-    let link = board.in_screen(0, EDIT);
-    board.click(link.center());
-    board.wait(
-        "the form of a new comment to take the focus",
-        "document.activeElement?.matches('.board-composer textarea')",
-    );
-    board.type_text("Make the first Edit bigger");
-    board.press_with("Enter", Modifiers::command());
-
-    let file = "almanac/comments/month.jsonl";
-    let line: Value = eventually("the comment file to hold the comment", || {
-        let text = board.site.read(file)?;
-        serde_json::from_str(text.lines().next()?).ok()
-    });
-    assert_eq!(line["text"], "Make the first Edit bigger", "{line}");
-    assert_eq!(line["flow"], "month-notes", "{line}");
-    assert_eq!(line["screen"], "month-notes.html", "{line}");
-    assert_eq!(line["status"], "open", "{line}");
-    assert!(
-        line["target"]
-            .as_str()
-            .unwrap_or_default()
-            .ends_with("a.al-day__action"),
-        "{line}"
-    );
-    assert_eq!(board.site.read(file).unwrap_or_default().lines().count(), 1);
 }
 
 /// A change to a screen file draws its frames again with the new page, and the board itself does

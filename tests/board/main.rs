@@ -12,6 +12,7 @@ mod common;
 mod runner;
 mod support;
 
+mod comments;
 mod driver;
 mod layout;
 mod panel;
@@ -51,8 +52,28 @@ fn main() -> ExitCode {
         Browser layout::the_ground_grid_follows_the_view_and_fades,
         Browser layout::a_board_loads_without_an_error,
         Browser review::a_click_selects_an_element_and_the_server_holds_it,
-        Browser review::comment_mode_adds_a_line_to_the_comment_file,
         Browser review::an_edited_screen_redraws_its_frame_without_a_reload,
+        Browser comments::the_button_and_the_key_c_enter_comment_mode_and_esc_leaves_it,
+        Browser comments::the_outline_sits_on_the_element_under_the_pointer,
+        Browser comments::the_outline_follows_a_zoom_and_a_pan,
+        Browser comments::the_outline_hides_and_leaves_no_trace_in_the_screen,
+        Browser comments::a_click_opens_the_form_and_esc_drops_the_draft,
+        Browser comments::an_empty_comment_is_not_saved,
+        Browser comments::a_saved_comment_names_the_element_that_was_clicked,
+        Browser comments::a_comment_on_the_phone_in_the_dark_theme_says_so,
+        Browser comments::a_click_outside_every_frame_comments_on_the_board,
+        Browser comments::a_pin_sits_on_its_point_at_every_zoom_and_after_a_pan,
+        Browser comments::a_pin_stays_on_its_element_when_a_frame_above_it_grows,
+        Browser comments::an_address_with_a_comment_opens_the_board_at_that_pin,
+        Browser comments::the_list_counts_open_comments_and_filters_them,
+        Browser comments::a_reply_is_written_to_the_file,
+        Browser comments::resolve_and_reopen_change_the_status_in_the_file,
+        Browser comments::an_edit_replaces_the_text_of_the_comment,
+        Browser comments::a_delete_removes_the_comment_and_keeps_its_number,
+        Browser comments::a_comment_whose_frame_is_gone_is_listed_as_lost,
+        Browser comments::a_pin_shows_with_its_frame_and_its_entry_switches_the_theme,
+        Browser comments::a_comment_file_that_changes_on_disk_shows_on_the_open_board,
+        Browser comments::a_board_on_a_static_server_cannot_save,
     ])
 }
 
