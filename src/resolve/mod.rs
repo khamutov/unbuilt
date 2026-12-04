@@ -589,6 +589,27 @@ mod tests {
     }
 
     #[test]
+    fn a_body_and_an_html_end_at_their_end_tags_though_those_close_nothing() {
+        let html = "<html>\n<body>\n<p>a</p>\n</body>\n</html>\n";
+        for (selector, markup) in [
+            ("body", "<body>\n<p>a</p>\n</body>"),
+            ("html", html.trim_end()),
+        ] {
+            let found = find(
+                html,
+                "f".to_owned(),
+                Pointed {
+                    selector,
+                    text: "",
+                    nth: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(found.markup, markup, "{selector}");
+        }
+    }
+
+    #[test]
     fn an_excerpt_keeps_the_first_lines_and_counts_those_left_out() {
         let at = |markup: &str| Resolved {
             file: "f".to_owned(),

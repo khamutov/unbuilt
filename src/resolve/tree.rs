@@ -33,6 +33,9 @@ pub struct Element {
     /// end tag. An element that is closed with no end tag of its own, as a `li` is by the next one,
     /// ends where the tag that closed it begins. A void element ends with its start tag.
     pub span: Range<usize>,
+    /// Where the page wrote the end tag of an `html` or a `body`, which closes nothing: the element
+    /// stays open to the end of the page, and its markup still ends at that tag.
+    written_end: Option<usize>,
     texts: Range<usize>,
 }
 
@@ -245,14 +248,17 @@ impl Builder {
 
     fn end(&mut self, name: &str, at: Range<usize>) {
         self.cursor = at;
-        if matches!(name, "html" | "body") {
-            return;
-        }
-        if let Some(depth) = self
+        let named = self
             .open
             .iter()
-            .rposition(|id| self.tree.elements[*id].name == name)
-        {
+            .rposition(|id| self.tree.elements[*id].name == name);
+        if matches!(name, "html" | "body") {
+            if let Some(depth) = named {
+                self.tree.elements[self.open[depth]].written_end = Some(self.cursor.end);
+            }
+            return;
+        }
+        if let Some(depth) = named {
             let id = self.open[depth];
             self.close_to(depth);
             self.tree.elements[id].span.end = self.cursor.end;
@@ -321,7 +327,7 @@ impl Builder {
             if let Some(id) = self.open.pop() {
                 let element = &mut self.tree.elements[id];
                 element.texts.end = self.tree.texts.len();
-                element.span.end = self.cursor.start;
+                element.span.end = element.written_end.unwrap_or(self.cursor.start);
             }
         }
     }
@@ -343,6 +349,7 @@ impl Builder {
             parent,
             in_document,
             span: self.cursor.clone(),
+            written_end: None,
             texts: at..at,
         });
         self.open.push(id);
