@@ -115,3 +115,22 @@ The app loads its own `tokens.css`, and the design folder generates it. A copy k
 	```
 
 	Each command prints one line for each comment file with a resolved comment, and a total. When a comment file is broken, `prune` prints the problems and writes nothing. Commit the changed files. [The comments reference](comments.md#pruning-resolved-comments) says what a prune keeps.
+
+## Act on the element a reviewer selected as an agent
+
+The reviewer says "this one" or "the selected one". They clicked an element on a board, so you can ask for it. You need `unbuilt serve` running on the design folder, and its port, which is 8765 when `serve` was given none.
+
+1. Ask for the selection:
+
+	```sh
+	unbuilt selection . 8765
+	```
+
+	It prints the board file, the flow, the screen file, the frame's width and theme, the `target` and its text, and `element at`, the line and the column of the element's start tag in the screen file, as `acme/screens/month.html:40:27`. Under `markup:` it prints the element itself, from its start tag to its end tag, and cuts it after 40 lines with a line that says how many were left out.
+
+2. Open the screen file at `element at`. A line under `element at` says when the page has changed since the click, so check that the element is the one the reviewer means. `not found:` says why no line is given. Then find the element from the target and its text, or ask the reviewer to click it again.
+3. When the command prints `Nothing is selected`, ask the reviewer to click the element on the board. Do not use an earlier selection.
+4. When it exits with 1, read the `error:` line. No server answers on that port, what answers is not `unbuilt serve`, or the server serves another folder than this one. The message names the `unbuilt serve` command that starts the right server. Never act on the selection of the server of another folder.
+5. Make the change, then run `unbuilt generate .` and `unbuilt check .` as for a comment. A selection is not a comment, so nothing is written to the folder and there is nothing to answer. A note that must last is a comment, which the reviewer leaves on the board.
+
+`unbuilt selection . 8765 --json` prints the same as one JSON object, or `null`. [The selected element](selection.md) describes the output and the exit codes.

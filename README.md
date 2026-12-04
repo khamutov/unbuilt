@@ -42,7 +42,7 @@ unbuilt generate . --check
 unbuilt serve .
 ```
 
-`unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt generate . --check` prints `current` before each generated file and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open a board from the Screens section of that page to pan, zoom and pin comments. The picker at the top of the panel at the left of a board goes to the other board.
+`unbuilt check .` prints a line that starts with `ok:` and exits with 0. `unbuilt generate . --check` prints `current` before each generated file and exits with 0. `unbuilt serve .` prints the address to open, `http://127.0.0.1:8765/almanac/`, and serves until you stop it. Open a board from the Screens section of that page to pan, zoom, select an element and pin comments. The picker at the top of the panel at the left of a board goes to the other board.
 
 ## Start your own
 
@@ -67,11 +67,12 @@ unbuilt serve design
 | `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks a comment resolved. `reopen` takes the same arguments and marks it open. |
 | `unbuilt comments prune DIR [--board NAME] [--dry-run]` | Removes every resolved comment from the comment files. With `--dry-run` it says what it would remove and writes nothing. |
 | `unbuilt comments check DIR` | Prints each comment file that is broken, and each comment that points at something its board no longer has. It only warns when an element is gone from its screen. |
+| `unbuilt selection DIR [PORT] [--json]` | Asks the `unbuilt serve` of `DIR` on 127.0.0.1, port 8765 by default, which element a reviewer has selected on a board, and prints the screen file with the line and column of the element, the frame it was selected in, and its markup. With nothing selected it says so. It exits with 1 when no server answers, and when the server serves another folder. |
 | `unbuilt guide` | Prints the instructions for a coding agent that works in a design folder. |
 
 ## Working with a coding agent
 
-`unbuilt guide` prints the method for an agent: the layers, the files it must not edit, the loop of `generate` and `check`, how to add a token, a component, a screen and a board, what each rule of the check means, and how to answer review comments. The binary holds the text, so it matches the release you installed and needs no network.
+`unbuilt guide` prints the method for an agent: the layers, the files it must not edit, the loop of `generate` and `check`, how to add a token, a component, a screen and a board, what each rule of the check means, and how to answer review comments, and how to find the element a reviewer selected. The binary holds the text, so it matches the release you installed and needs no network.
 
 Add one line to the `AGENTS.md` of your project:
 
@@ -87,7 +88,8 @@ Before you work in the design folder, run `unbuilt guide` and follow it.
 - [The check](docs/check.md) lists each rule, its problem lines, and the exit codes.
 - [Screens and boards](docs/boards.md) describes the markup of a board, the theme pins, and what `board.js` adds.
 - [Review comments](docs/comments.md) describes the comment file, the endpoint that saves it, and the commands.
-- [How-to guides](docs/how-to.md) start a design folder, add a component or a screen, change a token, and act on comments.
+- [The selected element](docs/selection.md) describes the click that selects an element, the endpoint that holds it, and `unbuilt selection`.
+- [How-to guides](docs/how-to.md) start a design folder, add a component or a screen, change a token, and act on comments or on a selected element.
 
 ## License
 

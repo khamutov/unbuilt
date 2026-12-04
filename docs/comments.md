@@ -192,6 +192,8 @@ An error answers `{"error":"<a sentence>"}`. The sentence never quotes a header 
 | 500 | The file cannot be read or written. | `the comment file could not be read or written` |
 | 503 | `GET /__changes` when 16 streams are open. | `this server has as many pages listening for changes as it allows` |
 
+The address `/__selection` has its own table of refusals, in [the selected element](selection.md#what-the-server-refuses). It has the same checks of `Host` and `Origin` and a header of its own, `X-Design-Selection: 1`.
+
 A request head over 16 KiB answers 431. The server reads one request from a connection and closes it, so a second request hidden in a body is never run. It sends no `Access-Control-Allow-` header, so a page on another site cannot pass the checks of `Origin`, `Content-Type` and `X-Design-Comments`. It serves no file whose name starts with a dot and no path that leaves the folder. It writes only the comment file of the board in the address.
 
 A browser asks for `/favicon.ico` by itself. When the folder has no such file at its root, the server answers 204 with no body instead of 404, so a page logs no error for it.
@@ -206,7 +208,7 @@ A browser asks for `/favicon.ico` by itself. When the folder has no such file at
 - **Opening one.** A click on an entry flies to its pin, and switches the theme when the pin is on a frame of the other theme. The address then ends in `#comment-<id>`, and a board opened at that address opens the comment.
 - **Fresh.** The board reads the file again when the file changes on disk, as when an agent runs `unbuilt comments resolve`, and when its window gets the focus back. The pins and the list change in place, and the view stays where it is. A form that is open is not touched: its text, its entry and its pin stay as they are, and the list catches up when the form is saved or closed. A server run with `--no-reload` sends no change, so only the focus reads the file again.
 
-When the answer to `GET /__comments/` is not `{"save": true, ...}`, the board is read-only. The **Comment** button is off, an entry has only **Copy link**, and the list says ``These comments are read-only here. Run `unbuilt serve` on this folder to add or change them.`` A static server that serves the comment files still shows the pins and the entries. A board opened from disk shows no comments, because the browser does not let the page read the file.
+When the answer to `GET /__comments/` is not `{"save": true, ...}`, the board is read-only. The **Comment** button is off, an entry has only **Copy link**, and the list says ``These comments are read-only here. Run `unbuilt serve` on this folder to add or change them.`` A static server that serves the comment files still shows the pins and the entries. A read-only board does not select an element either, as [the selected element](selection.md#what-a-board-does) says. A board opened from disk shows no comments, because the browser does not let the page read the file.
 
 The board saves comments only when the folder is served so that its address ends in `<product>/boards/<board>.html`, and `/__comments/` is at the root of the server. `unbuilt serve DIR` serves the design folder at its root.
 

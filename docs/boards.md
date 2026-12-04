@@ -125,11 +125,11 @@ The Theme and the Zoom choice do not carry over to the other board. Each board o
 
 ## What board.js adds
 
-`board.js` is the one script of the design. It has no dependency and keeps nothing between visits except what the address holds. It reaches only the server that served the page, for the comments of the board, and it listens for the changes that `unbuilt serve` announces.
+`board.js` is the one script of the design. It has no dependency and keeps nothing between visits except what the address holds. It reaches only the server that served the page, for the comments of the board and for the [selected element](selection.md), and it listens for the changes that `unbuilt serve` announces.
 
 ### A canvas
 
-The script makes `.board` a window and `.board-canvas` one surface in it, which a transform pans and zooms. Nothing stops at an edge. The captions scale with the frames, and a screen keeps its window at any zoom, because the iframe is scaled and not resized. The zoom runs from 5% to 400%. While the script runs, a frame takes no pointer, so a drag over a frame pans the board. **Open full window** is the way to click inside a screen.
+The script makes `.board` a window and `.board-canvas` one surface in it, which a transform pans and zooms. Nothing stops at an edge. The captions scale with the frames, and a screen keeps its window at any zoom, because the iframe is scaled and not resized. The zoom runs from 5% to 400%. While the script runs, a frame takes no pointer, so a drag over a frame pans the board, and a click on a frame selects the element under it in the screen, as [the selected element](selection.md) says. **Open full window** is the way to click through a screen.
 
 The grid lines of the ground belong to the surface. A cell is 24 layout pixels, so it is drawn at 24 times the zoom on the screen, and the lines move with the pan, so a line stays under the same place of a frame at every zoom. A line is one screen pixel wide at every zoom. The lines fade as the cells get small, from full strength at a cell of 16 screen pixels (a zoom of about 67%) to none at 8 (about 33%), so a board that is fitted whole has a plain ground. The script writes the view into three custom properties of `.board`, `--board-pan-x`, `--board-pan-y` and `--board-scale`, and `board.css` draws the lines and their fade from them.
 
@@ -142,6 +142,8 @@ The grid lines of the ground belong to the surface. A cell is 24 layout pixels, 
 | A drag while Space is held | Pans. |
 | A drag with the middle button | Pans. |
 | A drag with the main button | Pans, except in comment mode. |
+| A click on an element of a screen | Selects the element, outside comment mode. See [the selected element](selection.md). |
+| A click on the ground | Clears the selection. |
 | `+` or `=`, and `-` | Zooms in and out by a factor of 1.25, about the middle of the board. |
 | `0` | Sets the zoom to 100%, about the middle of the board. |
 | `1` | Fits the whole board in the window. |
@@ -149,7 +151,7 @@ The grid lines of the ground belong to the surface. A cell is 24 layout pixels, 
 | `]` or `ArrowRight` | Flies to the state after, in reading order. |
 | `ArrowUp` or `ArrowDown` | Flies to the state above or below, in the next line up or down: the one in the same column, or the nearest if that line is shorter. Nothing happens beyond the first line or the last. In a tower, they step as `[` and `]` do. |
 | `C` | Turns comment mode on or off. See [review comments](comments.md#what-a-board-shows). |
-| `Esc` | Closes the list of boards if it is open. Otherwise it drops an open comment form. If there is none, it leaves comment mode. If comment mode is off, it closes the open comment. |
+| `Esc` | Closes the list of boards if it is open. Otherwise it drops an open comment form. If there is none, it leaves comment mode. If comment mode is off, it clears the selected element. If there is none, it closes the open comment. |
 
 A press moves nothing until the pointer has moved 4 pixels, so a click is still a click. No key acts while Ctrl, Cmd or Alt is held, or while a text field has the focus. A key that the focused control acts on does what the browser does with it. Space presses a focused button, checks a focused radio button or check box, and starts no pan. An arrow key on a focused radio button or slider moves it.
 
