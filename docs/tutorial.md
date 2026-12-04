@@ -454,6 +454,7 @@ acme/review  comment 1  open
   point:       x 640, y 138, inside the screen, in its own CSS pixels
   target:      p.ac-banner.ac-banner--late
   target text: Two notes are late.
+  element at:  acme/screens/review.html:20:1
   written:     2026-12-03T20:01:45Z
   comment:
     Say which days are late.
@@ -462,7 +463,7 @@ Answer one:  /Users/you/.cargo/bin/unbuilt comments reply . PRODUCT BOARD ID TEX
 Close one:   /Users/you/.cargo/bin/unbuilt comments resolve . PRODUCT BOARD ID --note TEXT
 ```
 
-Your point, time and path differ. `target` and `target text` name the element under the pin, so you find it in the screen file without the browser.
+Your point, time and path differ. `target` and `target text` name the element under the pin, and `element at` is its line in the screen file, so you find it without the browser.
 
 ## 11. Answer the comment
 

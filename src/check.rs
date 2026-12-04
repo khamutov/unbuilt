@@ -2,10 +2,11 @@
 //! comment points at something its board still has.
 
 use crate::board::{Board, Frame};
-use crate::comments::{Comment, Pin, scan};
+use crate::comments::{Comment, Pin, Status, scan};
 use crate::names::{BoardName, ProductName};
 use crate::paths::{Design, Found, Place};
 use crate::refusal::Refusal;
+use crate::resolve::{Unresolved, resolve_comment};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -31,8 +32,19 @@ impl fmt::Display for Problem {
 #[derive(Debug, Default)]
 pub struct Report {
     pub problems: Vec<Problem>,
+    /// What a person may want to know and the check does not fail on: an open comment whose
+    /// element is no longer in its screen, as pages change after a comment is made.
+    pub warnings: Vec<Problem>,
     pub files: usize,
     pub comments: usize,
+}
+
+/// What one comment file holds: its comments, and its problems and warnings as (line, message).
+#[derive(Default)]
+struct FileReport {
+    comments: usize,
+    problems: Vec<(usize, String)>,
+    warnings: Vec<(usize, String)>,
 }
 
 pub fn check(design: &Design) -> io::Result<Report> {
@@ -40,15 +52,15 @@ pub fn check(design: &Design) -> io::Result<Report> {
     for found in design.comment_files()? {
         report.files += 1;
         let file = format!("{}/comments/{}.jsonl", found.product, found.board);
-        let (comments, problems) = check_file(design, &found);
-        report.comments += comments;
-        report
-            .problems
-            .extend(problems.into_iter().map(|(line, message)| Problem {
-                file: file.clone(),
-                line,
-                message,
-            }));
+        let checked = check_file(design, &found);
+        report.comments += checked.comments;
+        let at = |(line, message)| Problem {
+            file: file.clone(),
+            line,
+            message,
+        };
+        report.problems.extend(checked.problems.into_iter().map(at));
+        report.warnings.extend(checked.warnings.into_iter().map(at));
     }
     Ok(report)
 }
@@ -74,14 +86,17 @@ pub fn locate(design: &Design, found: &Found) -> Result<Place, String> {
     })
 }
 
-/// The number of comments read from one file, and its problems as (line, message).
-fn check_file(design: &Design, found: &Found) -> (usize, Vec<(usize, String)>) {
+fn check_file(design: &Design, found: &Found) -> FileReport {
+    let failed = |message: String| FileReport {
+        problems: vec![(1, message)],
+        ..FileReport::default()
+    };
     let place = match locate(design, found) {
         Ok(place) => place,
-        Err(message) => return (0, vec![(1, message)]),
+        Err(message) => return failed(message),
     };
     let Ok(data) = fs::read(&place.file) else {
-        return (0, vec![(1, "the file cannot be read".to_owned())]);
+        return failed("the file cannot be read".to_owned());
     };
     let scanned = scan(&data);
     let mut problems: Vec<(usize, String)> = scanned
@@ -93,13 +108,35 @@ fn check_file(design: &Design, found: &Found) -> (usize, Vec<(usize, String)>) {
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default();
     let board = Board::parse(&html);
+    let mut warnings = Vec::new();
     for (line, comment) in &scanned.entries {
         if let Some(message) = pointing_problem(&board, comment) {
             problems.push((*line, message));
+        } else if let Some(message) = element_warning(design, &place, comment) {
+            warnings.push((*line, message));
         }
     }
     problems.sort();
-    (scanned.entries.len(), problems)
+    FileReport {
+        comments: scanned.entries.len(),
+        problems,
+        warnings,
+    }
+}
+
+/// Why an open comment on a screen no longer names an element of it, or `None` when it does, or
+/// names none, or is resolved: a resolved comment was answered, and its answer may be the very
+/// change that moved the element.
+fn element_warning(design: &Design, place: &Place, comment: &Comment) -> Option<String> {
+    if comment.status != Status::Open {
+        return None;
+    }
+    match resolve_comment(design, &place.product, comment) {
+        Err(Unresolved::OnTheBoard | Unresolved::NoTarget) | Ok(_) => None,
+        Err(why) => Some(format!(
+            "the element this pin was on cannot be found in its screen: {why}"
+        )),
+    }
 }
 
 /// Why a comment points at nothing its board has, or `None` when it does.

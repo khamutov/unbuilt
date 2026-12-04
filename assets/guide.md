@@ -127,8 +127,8 @@ The check holds only what a program can verify. A page that passes still needs a
 
 ## Answer review comments
 
-1. Run `unbuilt comments list .`. Each comment names its board file, its screen file, its frame, its point, and the element under the pin as `target` and `target text`.
-2. Open the screen file and find the element from `target` and `target text`. Make the change in the screen, or in the component's page and stylesheet when the change belongs to the component.
+1. Run `unbuilt comments list .`. Each comment names its board file, its screen file, its frame, its point, the element under the pin as `target` and `target text`, and `element at`, the screen file with the line and the column of that element's start tag, as `almanac/screens/month-notes.html:40:27`.
+2. Open the screen file at `element at`. If a line under it says the page has changed or the element was found by its text, check that it is the element the comment means. If it says `not found:`, find the element from `target` and `target text`. Make the change in the screen, or in the component's page and stylesheet when the change belongs to the component.
 3. Run the loop.
 4. Answer each comment. To close it, say what changed:
 
@@ -143,7 +143,7 @@ unbuilt comments reply . almanac month 1 "Bigger than the date, or as big?"
 ```
 
 6. `unbuilt comments reopen . almanac month 1` opens a resolved comment again, and takes `--note` as well.
-7. Run `unbuilt comments check .`. It prints each problem as `FILE:LINE: [comment] MESSAGE`. Fix the board or tell the reviewer.
+7. Run `unbuilt comments check .`. It prints each problem as `FILE:LINE: [comment] MESSAGE`. Fix the board or tell the reviewer. A line with `warning:` after the tag does not fail the check: the element of an open comment is no longer in its screen, so tell the reviewer or look for it by its `target text`.
 8. Commit the comment file in the same commit as the change that answers it.
 9. Leave a resolved comment in its file. Its answer has to reach git first. When you are asked to clear the resolved comments, run `unbuilt comments prune .` and commit the result on its own, after the commit that answered them. With `--dry-run` it prints what would go and writes nothing.
 

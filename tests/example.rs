@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Listed, board_list};
+use common::{Listed, board_list, copy_tree};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -37,19 +37,6 @@ fn text(path: &Path) -> &str {
     path.to_str().unwrap()
 }
 
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 /// The example inside a repository of its own, as far as the generator can tell: a folder with a
 /// `.git` in it. A generated file names its source by the path from the nearest `.git`, and the
 /// files of the example say `examples/almanac/almanac.tokens.json`.
@@ -61,7 +48,7 @@ impl Repository {
     fn new() -> Repository {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join(".git")).unwrap();
-        copy(&examples(), &dir.path().join("examples"));
+        copy_tree(&examples(), &dir.path().join("examples"));
         Repository { dir }
     }
 

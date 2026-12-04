@@ -53,6 +53,24 @@ That selector is short, so it often names many elements: `a.al-day__action` is e
 
 The server shapes `target` and `target_text` and does not refuse them. It turns each run of white space into one space, drops control characters, and cuts them to their length. It refuses a `target_nth` that is not from 1 to `target_of`, a `target_of` over 100000, one of the two without the other, and either on a pin on the board or with a `target` that is `""`.
 
+### Finding the element in the source
+
+`unbuilt comments list` turns those four keys into the file, the line and the column of the element's start tag, so an agent opens the one element and does not search for it. The program does it with its own reader of markup, with no browser, and it reads the screen file as it is on disk, `<product>/screens/<screen>`. So it finds the element that the markup writes, and not one that a script of the page makes.
+
+It reads the selector as a path of tags, `#id`, `.class` and `*`, joined by `>` or a space, as `board.js` writes it. It finds the elements of the screen that the selector matches, in document order, with the elements that a browser makes for markup that leaves them out: `html`, `body`, and a `tbody` in a `table`. It does not look inside a `template` or a `noscript`. Then it picks one:
+
+| The page now | The answer |
+|---|---|
+| The selector matches `target_of` elements, as it did, and the `target_nth` of them has the text of `target_text`. | That element, with no note. |
+| The selector matches another number of elements, so the page has changed. | The nearest element that has the text, if one is nearer than the rest and no farther from `target_nth` than the count changed by. A note says the page changed and that this may be a neighbour. |
+| The element at `target_nth` does not fit, and exactly one element that the selector matches has the text. | That one, with the note `found by its text`. |
+| The selector matches as many elements as it did, and the one at `target_nth` has other text, and no single other one has the text. | The one at `target_nth`, with a note that it was probably reworded. |
+| None of these. | No element. The row says why. |
+
+The text of an element is compared as a reader sees it. Only letters and digits count, in any case, and a reference that the reader does not know, such as `&copy;`, is dropped, so white space, `text-transform` and a symbol do not tell two texts apart. A `target_text` that is `""` fits every element. The text in the markup may be longer than `target_text`, which is cut, and still fit.
+
+There is no element to name when the pin is on the board, which has no screen, or has no `target`, or when the screen file is not there, or the selector uses more than this tool reads, or the selector matches nothing, or it matches elements and none can be told as the one. The listing says which. `unbuilt comments check` does not fail on it, as [the commands](#the-commands) say.
+
 The address `<product>/boards/<board>.html#comment-<id>` opens the board at the pin, as in `almanac/boards/month.html#comment-1`.
 
 ## The operations
@@ -198,12 +216,12 @@ The commands take the design folder `DIR`, and `PRODUCT` and `BOARD` are names a
 
 | Command | What it does |
 |---|---|
-| `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints every open comment of every board, with what an agent needs to act on it. `--all` adds the resolved ones. `--board NAME` keeps one board. `--json` prints the comments as a JSON list, each with its `product`, `board` and `link` before the keys of the file. |
+| `unbuilt comments list DIR [--all] [--board NAME] [--json]` | Prints every open comment of every board, with what an agent needs to act on it. `--all` adds the resolved ones. `--board NAME` keeps one board. `--json` prints the comments as a JSON list, each with its `product`, `board`, `link` and `source` before the keys of the file. `source` is `null` for a pin on the board, `{"file", "line", "column", "how", "note"}` for an element found, and `{"error"}` for one that was not. `how` is `at_its_place`, `shifted`, `by_text` or `reworded`. |
 | `unbuilt comments reply DIR PRODUCT BOARD ID TEXT` | Adds a reply by `agent`. Write `--` before a `TEXT` that starts with a dash. |
 | `unbuilt comments resolve DIR PRODUCT BOARD ID [--note TEXT]` | Marks the comment resolved. The note becomes a reply by `agent`. |
 | `unbuilt comments reopen DIR PRODUCT BOARD ID [--note TEXT]` | Marks the comment open. The note becomes a reply by `agent`. |
 | `unbuilt comments prune DIR [--board NAME] [--dry-run]` | Removes every resolved comment, with its replies, from every comment file. `--board NAME` prunes one board only. `--dry-run` says what it would remove and writes nothing. See [pruning](#pruning-resolved-comments). |
-| `unbuilt comments check DIR` | Prints a problem for each line that is not a comment, each number used twice, each file of a board that does not exist, and each comment whose `flow`, `screen`, `width` or `theme` its board does not have. |
+| `unbuilt comments check DIR` | Prints a problem for each line that is not a comment, each number used twice, each file of a board that does not exist, and each comment whose `flow`, `screen`, `width` or `theme` its board does not have. It prints a warning, and does not fail, for each open comment whose element is no longer in its screen. |
 
 `list` prints each comment like this:
 
@@ -217,10 +235,20 @@ almanac/month  comment 1  open
   point:       x 120, y 340, inside the screen, in its own CSS pixels
   target:      a.al-day__action
   target text: Edit
+  element at:  almanac/screens/month-notes.html:40:27
   written:     2026-12-03T18:04:45Z
   comment:
     Make the Edit link bigger
 ```
+
+`element at` is the screen file with the line and the column of the start tag of the element under the pin, in the form that an editor or a terminal opens, as `almanac/screens/month-notes.html:40:27`. A pin on the board has no such row. When the program cannot name the element, the row says `not found:` and why, and the command still exits with 0. When the answer is not sure, a line under the row says why. After a row was added above the element, for example:
+
+```
+  element at:  almanac/screens/month-notes.html:39:27
+               the page has changed since the pin was dropped: the target matched 10 elements then and matches 11 now, and this is the element with the recorded text that is nearest to the recorded place, so it may be a neighbour of the one the pin was on
+```
+
+[Finding the element in the source](#finding-the-element-in-the-source) says how the program picks it.
 
 A first line counts the comments, and two last lines show the commands that answer one. With no open comment, `list` prints `No open comments (in DIR).`, and how many are resolved when there are some.
 
@@ -229,6 +257,15 @@ A first line counts the comments, and two last lines show the commands that answ
 ```
 almanac/comments/month.jsonl:3: [comment] flow nope is not a state of this board (its states: month-notes, month-empty, day-open)
 ```
+
+A warning is the same line with `warning:` after the tag. A pin points at an element, and pages change after a comment is made, so an element that is gone is not a mistake of the file. The command exits with 0, and its `ok:` line ends with the number of warnings:
+
+```
+almanac/comments/month.jsonl:3: [comment] warning: the element this pin was on cannot be found in its screen: no element of the screen matches the target any more
+ok: 3 comments in 1 files in ., 1 warning
+```
+
+A resolved comment gets no warning, as the change that answered it may be what moved the element. A comment that names an element with a note, as above, gets none either, and a pin on the board, or one with no `target`, names none to lose.
 
 A change prints one line, such as `Resolved comment 1 on almanac/month.`. A resolve of a resolved comment prints ``Nothing changed: comment 1 on almanac/month is already resolved. Use `reply` to add to it.``
 

@@ -5,7 +5,7 @@
 //! a coding agent. Every command writes its answer to the writers it is given, so the whole of it
 //! runs in a test without a process.
 
-use crate::check::{Problem, check, locate};
+use crate::check::{Problem, TAG, check, locate};
 use crate::comments::{Author, Comment, CommentFile, Op, Pin, Status, Text, apply};
 use crate::folder;
 use crate::generate::{self, Emitter, Outcome, Request};
@@ -13,6 +13,7 @@ use crate::init::{self, prefix::Prefix};
 use crate::lint;
 use crate::names::{BoardName, ProductName};
 use crate::paths::{Design, Found, Place};
+use crate::resolve::{How, Resolved, Unresolved, resolve_comment};
 use crate::server::Server;
 use crate::settings;
 use crate::stamp::Stamp;
@@ -691,10 +692,23 @@ fn run_check(design: &Design, dir: &Path, out: &mut dyn Write, err: &mut dyn Wri
     for problem in &report.problems {
         writeln!(err, "{problem}").ok();
     }
+    for warning in &report.warnings {
+        writeln!(
+            err,
+            "{}:{}: [{TAG}] warning: {}",
+            warning.file, warning.line, warning.message
+        )
+        .ok();
+    }
     if report.problems.is_empty() {
+        let warned = match report.warnings.len() {
+            0 => String::new(),
+            1 => ", 1 warning".to_owned(),
+            n => format!(", {n} warnings"),
+        };
         writeln!(
             out,
-            "ok: {} comments in {} files in {}",
+            "ok: {} comments in {} files in {}{warned}",
             report.comments,
             report.files,
             dir.display()
@@ -719,8 +733,57 @@ struct Listed<'a> {
     product: &'a str,
     board: &'a str,
     link: String,
+    /// Where the element under a pin on a screen is in the screen's source, or `null` for a pin on
+    /// the board.
+    source: Option<Source>,
     #[serde(flatten)]
     comment: &'a Comment,
+}
+
+/// The answer of the resolver as `--json` prints it.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Source {
+    Found {
+        file: String,
+        line: usize,
+        column: usize,
+        /// `at_its_place`, `shifted`, `by_text` or `reworded`.
+        how: &'static str,
+        /// Words for what is not sure, or `null` when the element is at its place.
+        note: Option<String>,
+    },
+    NotFound {
+        error: String,
+    },
+}
+
+impl Source {
+    fn of(resolved: &Result<Resolved, Unresolved>) -> Option<Source> {
+        match resolved {
+            Ok(found) => Some(Source::Found {
+                file: found.file.clone(),
+                line: found.line,
+                column: found.column,
+                how: match found.how {
+                    How::AtItsPlace => "at_its_place",
+                    How::Shifted { .. } => "shifted",
+                    How::ByText { .. } => "by_text",
+                    How::Reworded => "reworded",
+                },
+                note: how_note(found.how),
+            }),
+            Err(Unresolved::OnTheBoard) => None,
+            Err(other) => Some(Source::NotFound {
+                error: other.to_string(),
+            }),
+        }
+    }
+}
+
+/// What to say next to an element that was found, or nothing when it is where the pin put it.
+fn how_note(how: How) -> Option<String> {
+    (how != How::AtItsPlace).then(|| how.to_string())
 }
 
 /// The comment files that `--board` keeps, or all of them, in path order. A refusal is printed
@@ -793,13 +856,19 @@ fn list(
         .flat_map(|(p, b, comments)| comments.iter().map(move |c| (p, b, c)))
         .filter(|(_, _, c)| all || c.status == Status::Open)
         .collect();
+    let sources: Vec<Result<Resolved, Unresolved>> = shown
+        .iter()
+        .map(|(p, _, comment)| resolve_comment(design, p, comment))
+        .collect();
     if json {
         let listed: Vec<Listed> = shown
             .iter()
-            .map(|(p, b, comment)| Listed {
+            .zip(&sources)
+            .map(|((p, b, comment), source)| Listed {
                 product: p.as_str(),
                 board: b.as_str(),
                 link: link(p, b, comment),
+                source: Source::of(source),
                 comment,
             })
             .collect();
@@ -834,8 +903,8 @@ fn list(
             plural(boards)
         )
         .ok();
-        for (product, board, comment) in &shown {
-            writeln!(out, "\n{}", describe(dir, product, board, comment)).ok();
+        for ((product, board, comment), source) in shown.iter().zip(&sources) {
+            writeln!(out, "\n{}", describe(dir, product, board, comment, source)).ok();
         }
         let tool = tool_command();
         let folder = quote(&dir.display().to_string());
@@ -1033,7 +1102,13 @@ fn shown_path(dir: &Path, parts: &[&str]) -> String {
 }
 
 /// One comment in words that need no other file to be understood.
-fn describe(dir: &Path, product: &ProductName, board: &BoardName, comment: &Comment) -> String {
+fn describe(
+    dir: &Path,
+    product: &ProductName,
+    board: &BoardName,
+    comment: &Comment,
+    source: &Result<Resolved, Unresolved>,
+) -> String {
     let point = comment.pin.point();
     let mut rows: Vec<(&str, String)> = vec![
         ("place", link(product, board, comment)),
@@ -1082,15 +1157,32 @@ fn describe(dir: &Path, product: &ProductName, board: &BoardName, comment: &Comm
         rows.push(("target", comment.target.as_str().to_owned()));
         rows.push(("target text", comment.target_text.as_str().to_owned()));
     }
+    let mut note = None;
+    match source {
+        Ok(found) => {
+            let path = shown_path(dir, &found.file.split('/').collect::<Vec<_>>());
+            rows.push((
+                "element at",
+                format!("{path}:{}:{}", found.line, found.column),
+            ));
+            note = how_note(found.how);
+        }
+        Err(Unresolved::OnTheBoard) => {}
+        Err(other) => rows.push(("element at", format!("not found: {other}"))),
+    }
     rows.push(("written", comment.at.to_string()));
     let mut lines = vec![format!(
         "{product}/{board}  comment {}  {}",
         comment.id, comment.status
     )];
-    lines.extend(
-        rows.iter()
-            .map(|(label, value)| format!("  {:<13}{value}", format!("{label}:"))),
-    );
+    for (label, value) in &rows {
+        lines.push(format!("  {:<13}{value}", format!("{label}:")));
+        if *label == "element at"
+            && let Some(note) = note.take()
+        {
+            lines.push(format!("  {:<13}{note}", ""));
+        }
+    }
     lines.push("  comment:".to_owned());
     lines.extend(
         comment

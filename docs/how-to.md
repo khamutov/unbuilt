@@ -89,9 +89,9 @@ The app loads its own `tokens.css`, and the design folder generates it. A copy k
 	unbuilt comments list .
 	```
 
-	Each comment names the board file, the screen file, the frame, the point, and the element under the pin as `target` and `target text`.
+	Each comment names the board file, the screen file, the frame, the point, and the element under the pin: its `target` and `target text`, and `element at`, the line and the column of its start tag in the screen file, as `acme/screens/month.html:40:27`. A line under `element at` says when the page has changed since the pin and the line may be a neighbour. `not found:` says why no line is given.
 
-2. Open the screen file, and find the element from `target` and `target text`. Make the change in the screen, or in the component's page and stylesheet when the change belongs to the component.
+2. Open the screen file at `element at`. Without a line, find the element from `target` and `target text`. Make the change in the screen, or in the component's page and stylesheet when the change belongs to the component.
 3. If you changed the token source or added a page, run `unbuilt generate .`. Then run `unbuilt check .`.
 4. Answer the comment. To close it, say what changed:
 
