@@ -15,8 +15,8 @@ mod support;
 mod comments;
 mod driver;
 mod layout;
+mod live;
 mod panel;
-mod review;
 mod selection;
 mod view;
 
@@ -52,7 +52,6 @@ fn main() -> ExitCode {
         Browser layout::a_fitted_state_stays_whole_while_it_grows,
         Browser layout::the_ground_grid_follows_the_view_and_fades,
         Browser layout::a_board_loads_without_an_error,
-        Browser review::an_edited_screen_redraws_its_frame_without_a_reload,
         Browser comments::the_button_and_the_key_c_enter_comment_mode_and_esc_leaves_it,
         Browser comments::the_outline_sits_on_the_element_under_the_pointer,
         Browser comments::the_outline_follows_a_zoom_and_a_pan,
@@ -86,6 +85,13 @@ fn main() -> ExitCode {
         Browser selection::an_element_that_moved_keeps_the_selection_in_its_new_place,
         Browser selection::an_element_that_is_gone_drops_the_selection,
         Browser selection::closing_a_board_clears_only_the_selection_it_made,
+        Browser live::an_edited_screen_redraws_only_its_frames_and_keeps_the_view,
+        Browser live::an_edit_keeps_the_draft_of_an_open_form,
+        Browser live::an_edited_stylesheet_shows_without_a_reload,
+        Browser live::an_edit_to_the_boards_own_page_reloads_the_page,
+        Browser live::an_edit_to_board_js_reloads_the_page,
+        Browser live::a_new_state_shows_after_the_reload_in_the_grid,
+        Browser live::with_no_reload_nothing_follows_a_change,
     ])
 }
 

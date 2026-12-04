@@ -85,6 +85,12 @@ impl Site {
         Site::start(true, prepare)
     }
 
+    /// A site served as `unbuilt serve --no-reload` serves it: no change is announced, and no
+    /// script is added to a page.
+    pub fn without_reload(prepare: impl FnOnce(&Files)) -> Site {
+        Site::start(false, prepare)
+    }
+
     fn start(reload: bool, prepare: impl FnOnce(&Files)) -> Site {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("design");
@@ -129,6 +135,11 @@ impl Site {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains(from), "{relative} holds no {from:?}");
         fs::write(&path, text.replacen(from, to, 1)).unwrap();
+    }
+
+    /// Writes a whole file, as an editor saves it.
+    pub fn write(&self, relative: &str, text: &str) {
+        fs::write(self.root().join(relative), text).unwrap();
     }
 
     /// Replaces every `from` with `to` in a file, as [`Site::edit`] does for the first.
