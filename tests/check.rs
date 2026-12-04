@@ -1808,7 +1808,7 @@ mod tool_files {
         assert!(
             found
                 .iter()
-                .any(|p| p.file == Path::new("p/site.css") && p.message.contains("#f6f4ee")),
+                .any(|p| p.file == Path::new("p/site.css") && p.message.contains("#f5f5f5")),
             "{found:#?}"
         );
     }

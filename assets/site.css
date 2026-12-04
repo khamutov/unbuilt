@@ -4,23 +4,26 @@
 :root {
   color-scheme: light dark;
 
-  --ub-ground: light-dark(#f6f4ee, #0c1424);
-  --ub-sheet: light-dark(#fffdf8, #111c31);
-  --ub-sunken: light-dark(#ebe7dc, #162238);
-  --ub-ink: light-dark(#17233b, #e6ecf8);
-  --ub-soft: light-dark(#55627a, #98a6c2);
-  --ub-faint: light-dark(#7c879b, #6f7d98);
-  --ub-on-line: light-dark(#fffdf8, #0c1424);
+  /* The ground, the surfaces, the type, the rules and the grid are gray with no hue, so that what a product draws on them is judged
+     against nothing. Body and label text keeps a contrast of 4.5 to 1 on the ground, the sheet and the sunken fill. The tool has one
+     accent for its own marks (line) and two state colors (open and done), and nothing else is colored. */
+  --ub-ground: light-dark(#f5f5f5, #1e1e1e);
+  --ub-sheet: light-dark(#ffffff, #2a2a2a);
+  --ub-sunken: light-dark(#ebebeb, #353535);
+  --ub-ink: light-dark(#1a1a1a, #f0f0f0);
+  --ub-soft: light-dark(#4d4d4d, #c0c0c0);
+  --ub-faint: light-dark(#666666, #a0a0a0);
+  --ub-on-line: light-dark(#ffffff, #1e1e1e);
   --ub-line: light-dark(#2f5fd0, #7fb0ff);
-  --ub-grid: light-dark(rgb(47 95 208 / 0.13), rgb(127 176 255 / 0.10));
-  --ub-rule: light-dark(rgb(23 35 59 / 0.16), rgb(230 236 248 / 0.16));
-  --ub-rule-strong: light-dark(#55627a, #98a6c2);
+  --ub-grid: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.07));
+  --ub-rule: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.16));
+  --ub-rule-strong: light-dark(#7a7a7a, #8c8c8c);
   --ub-open: light-dark(#b4441a, #ff9a6b);
   --ub-open-soft: light-dark(rgb(180 68 26 / 0.10), rgb(255 154 107 / 0.12));
-  --ub-done: light-dark(#1d7a55, #62d3a4);
-  --ub-done-soft: light-dark(rgb(29 122 85 / 0.10), rgb(98 211 164 / 0.12));
+  --ub-done: light-dark(#1b7752, #62d3a4);
+  --ub-done-soft: light-dark(rgb(27 119 82 / 0.10), rgb(98 211 164 / 0.12));
   /* A shadow cannot go inside light-dark(), so its color does and the layers are composed from it. */
-  --ub-shadow-color: light-dark(rgb(23 35 59 / 0.12), rgb(0 0 0 / 0.48));
+  --ub-shadow-color: light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.48));
   --ub-shadow: 0 8px 24px var(--ub-shadow-color), 0 1px 3px var(--ub-shadow-color);
 
   --ub-radius: 2px;
