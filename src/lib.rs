@@ -21,6 +21,7 @@ pub mod names;
 pub mod paths;
 pub mod refusal;
 pub mod release;
+pub mod resolve;
 pub mod server;
 pub mod settings;
 pub mod stamp;

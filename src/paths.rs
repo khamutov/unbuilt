@@ -1,7 +1,7 @@
 //! Where a board's files are. A path is built from names that were checked, under a root that was
 //! resolved once, and a symlink on the way to a board or to its comments is refused.
 
-use crate::names::{BoardName, ProductName};
+use crate::names::{BoardName, ProductName, ScreenFile};
 use crate::refusal::Refusal;
 use std::fs;
 use std::io;
@@ -68,6 +68,25 @@ impl Design {
             page,
             file,
         })
+    }
+
+    /// `<root>/<product>/screens/<screen>`, which must be a file that no symlink leads to.
+    pub fn screen(&self, product: &ProductName, screen: &ScreenFile) -> Result<PathBuf, Refusal> {
+        let path = self
+            .root
+            .join(product.as_str())
+            .join("screens")
+            .join(screen.as_str());
+        if !path.is_file() {
+            return Err(Refusal::not_found("there is no such screen"));
+        }
+        if !is_real(&path) {
+            return Err(Refusal::invalid(
+                "a symlink on the way to the screen leads somewhere else, and this design \
+                 follows none",
+            ));
+        }
+        Ok(path)
     }
 
     /// Every `<product>/comments/<board>.jsonl`, in name order. A folder or a file that is a
