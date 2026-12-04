@@ -11,13 +11,14 @@ use std::time::Instant;
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_HEADERS: usize = 100;
 /// A header that must not appear twice, because two values would be two ways to read it.
-const ONCE: [&str; 7] = [
+const ONCE: [&str; 8] = [
     "host",
     "content-length",
     "content-type",
     "origin",
     "transfer-encoding",
     "x-design-comments",
+    "x-design-selection",
     "expect",
 ];
 

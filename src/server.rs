@@ -1,12 +1,13 @@
 //! The server of `unbuilt serve`: the design folder as static files, one endpoint that writes the
-//! comments of a board, and, unless it is told not to, a stream that announces a change to the
-//! folder and a script in each HTML page that listens to it.
+//! comments of a board, one that keeps the element a reviewer has selected, and, unless it is told
+//! not to, a stream that announces a change to the folder and a script in each HTML page that
+//! listens to it.
 //!
 //! It listens on 127.0.0.1 and nowhere else, and it takes no address to listen on. A web page on
 //! any site can send a request to 127.0.0.1, so every request has to prove it comes from the
 //! design's own page: its `Host` names this server, and a write also carries an `Origin` that is
-//! this server, a JSON content type and a header that no other site can send without a preflight,
-//! which this server never answers.
+//! this server, a JSON content type when it has a body, and a header that no other site can send
+//! without a preflight, which this server never answers.
 
 use crate::comments::{
     Comment, MAX_COMMENTS, MAX_MATCHES, MAX_REPLIES, MAX_TARGET, MAX_TARGET_TEXT, MAX_TEXT,
@@ -18,14 +19,15 @@ use crate::live::{self, Hub, STREAM_PATH, Subscription};
 use crate::names::{BoardName, ProductName};
 use crate::paths::Design;
 use crate::refusal::Refusal;
+use crate::selection::{self, Held, Selection};
 use crate::stamp::Stamp;
 use crate::store::{self, StoreError};
 use crate::watch::Watcher;
 use serde::Serialize;
 use std::io::{self, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -46,6 +48,15 @@ struct State {
     port: u16,
     /// Who listens for changes. A server with none has no stream and adds no script to a page.
     live: Option<Arc<Hub>>,
+    /// The element the reviewer has selected, the latest only. It lives in this process: a
+    /// restart of the server, and a server of another folder, start with none.
+    selected: Mutex<Option<Selection>>,
+}
+
+impl State {
+    fn selected(&self) -> MutexGuard<'_, Option<Selection>> {
+        self.selected.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 pub struct Server {
@@ -94,6 +105,7 @@ impl Server {
             design: self.design.clone(),
             port: self.port,
             live,
+            selected: Mutex::new(None),
         });
         (state, watcher)
     }
@@ -252,6 +264,9 @@ fn route(state: &State, request: &Request, body: &mut ReadBody) -> Answer {
         ));
     }
     let path = request.target.split('?').next().unwrap_or_default();
+    if path == selection::PATH {
+        return Answer::Reply(selected(state, request, body));
+    }
     if let Some(rest) = path.strip_prefix("/__comments/") {
         return Answer::Reply(comments(state, request, rest, body));
     }
@@ -355,34 +370,81 @@ struct Saved<'a> {
     comments: &'a [Comment],
 }
 
+/// What a write has to show before anything is read or changed, from the cheapest check to the
+/// dearest. `proof` is the header that only the design's own page sends. A write with a body is
+/// JSON and says its length, which is the answer, and one with no body has the length 0.
+fn guard(state: &State, request: &Request, proof: &str, has_body: bool) -> Result<usize, Response> {
+    if !origin_is_ours(state, request) {
+        return Err(Response::error(
+            403,
+            "this endpoint answers only the design's own page",
+        ));
+    }
+    if has_body {
+        let json = request.header("content-type").is_some_and(|value| {
+            let kind = value.split(';').next().unwrap_or_default().trim();
+            kind.eq_ignore_ascii_case("application/json")
+        });
+        if !json {
+            return Err(Response::error(
+                415,
+                "the content type must be application/json",
+            ));
+        }
+    }
+    if request.header(proof) != Some("1") {
+        return Err(Response::error(
+            403,
+            &format!("the header {proof}: 1 is missing"),
+        ));
+    }
+    if !has_body {
+        return Ok(0);
+    }
+    if request.header("transfer-encoding").is_some() {
+        return Err(Response::error(
+            411,
+            "send a Content-Length and not a chunked body",
+        ));
+    }
+    let Some(length) = request.header("content-length") else {
+        return Err(Response::error(411, "a Content-Length is required"));
+    };
+    if length.is_empty() || !length.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Response::error(400, "the Content-Length is not a number"));
+    }
+    match length.parse::<usize>() {
+        Ok(length) if length <= MAX_BODY => Ok(length),
+        _ => Err(Response::error(
+            413,
+            &format!("the body is at most {MAX_BODY} bytes"),
+        )),
+    }
+}
+
+/// The body of a write, `length` bytes of it, once the checks that do not need it have passed.
+fn read_body(request: &Request, length: usize, body: &mut ReadBody) -> Result<Vec<u8>, Response> {
+    let interim = request
+        .header("expect")
+        .is_some_and(|v| v.eq_ignore_ascii_case("100-continue"));
+    let Ok(bytes) = body(length, interim) else {
+        return Err(Response::error(400, "the body could not be read"));
+    };
+    if bytes.len() != length {
+        return Err(Response::error(
+            400,
+            "the body is shorter than its Content-Length",
+        ));
+    }
+    Ok(bytes)
+}
+
 /// `POST /__comments/<product>/<board>`. The checks run from the cheapest, which needs nothing of
 /// the body, to the dearest, and nothing is read or written until all of them have passed.
 fn write(state: &State, request: &Request, rest: &str, body: &mut ReadBody) -> Response {
-    if !origin_is_ours(state, request) {
-        return Response::error(403, "this endpoint answers only the design's own page");
-    }
-    let json = request.header("content-type").is_some_and(|value| {
-        let kind = value.split(';').next().unwrap_or_default().trim();
-        kind.eq_ignore_ascii_case("application/json")
-    });
-    if !json {
-        return Response::error(415, "the content type must be application/json");
-    }
-    if request.header("x-design-comments") != Some("1") {
-        return Response::error(403, "the header X-Design-Comments: 1 is missing");
-    }
-    if request.header("transfer-encoding").is_some() {
-        return Response::error(411, "send a Content-Length and not a chunked body");
-    }
-    let Some(length) = request.header("content-length") else {
-        return Response::error(411, "a Content-Length is required");
-    };
-    if length.is_empty() || !length.bytes().all(|b| b.is_ascii_digit()) {
-        return Response::error(400, "the Content-Length is not a number");
-    }
-    let length = match length.parse::<usize>() {
-        Ok(length) if length <= MAX_BODY => length,
-        _ => return Response::error(413, &format!("the body is at most {MAX_BODY} bytes")),
+    let length = match guard(state, request, "X-Design-Comments", true) {
+        Ok(length) => length,
+        Err(refused) => return refused,
     };
     let place = rest
         .split_once('/')
@@ -395,15 +457,10 @@ fn write(state: &State, request: &Request, rest: &str, body: &mut ReadBody) -> R
     let Ok(place) = place else {
         return Response::error(404, "there is no such board");
     };
-    let interim = request
-        .header("expect")
-        .is_some_and(|v| v.eq_ignore_ascii_case("100-continue"));
-    let Ok(bytes) = body(length, interim) else {
-        return Response::error(400, "the body could not be read");
+    let bytes = match read_body(request, length, body) {
+        Ok(bytes) => bytes,
+        Err(refused) => return refused,
     };
-    if bytes.len() != length {
-        return Response::error(400, "the body is shorter than its Content-Length");
-    }
     let op = match op_from_body(&bytes) {
         Ok(op) => op,
         Err(refusal) => return Response::error(400, refusal.message()),
@@ -426,4 +483,53 @@ fn write(state: &State, request: &Request, rest: &str, body: &mut ReadBody) -> R
             Response::error(500, "the comment file could not be read or written")
         }
     }
+}
+
+/// `/__selection`: what the reviewer has selected, which the board tells and an agent asks for.
+/// `GET` reads it, `PUT` replaces it, and `DELETE` clears it, which is no error when nothing was
+/// selected. Every answer says which release this is and which folder it serves, so that an
+/// agent can tell this server from another that answers on the port, and a server of the folder
+/// of another project from its own.
+fn selected(state: &State, request: &Request, body: &mut ReadBody) -> Response {
+    match request.method.as_str() {
+        "GET" | "HEAD" => {
+            if request.header("origin").is_some() && !origin_is_ours(state, request) {
+                return Response::error(403, "this endpoint answers only the design's own page");
+            }
+        }
+        "PUT" => {
+            let length = match guard(state, request, selection::PROOF, true) {
+                Ok(length) => length,
+                Err(refused) => return refused,
+            };
+            let bytes = match read_body(request, length, body) {
+                Ok(bytes) => bytes,
+                Err(refused) => return refused,
+            };
+            let chosen = match Selection::from_json(&bytes) {
+                Ok(chosen) => chosen,
+                Err(refusal) => return Response::error(400, refusal.message()),
+            };
+            if state.design.place(&chosen.product, &chosen.board).is_err() {
+                return Response::error(404, "there is no such board");
+            }
+            *state.selected() = Some(chosen);
+        }
+        "DELETE" => {
+            if let Err(refused) = guard(state, request, selection::PROOF, false) {
+                return refused;
+            }
+            *state.selected() = None;
+        }
+        _ => return Response::not_allowed("GET, HEAD, PUT, DELETE"),
+    }
+    let held = state.selected();
+    Response::json(
+        200,
+        &Held {
+            unbuilt: env!("CARGO_PKG_VERSION"),
+            folder: &state.design.root().to_string_lossy(),
+            selection: held.as_ref(),
+        },
+    )
 }
