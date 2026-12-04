@@ -101,18 +101,12 @@ mod tests {
 
     /// The files read a product's two stage tokens in `site.css` and nothing else of a product's.
     /// Every other custom property they read is theirs (`--ub-`), one of the local variables that
-    /// the token pages set inline, or the board's own zoom.
+    /// the token pages set inline, or one of the board's own (`--board-`): its zoom, and the view
+    /// that the grid of its ground follows.
     #[test]
     fn the_files_read_no_product_token_but_the_two_that_a_stage_shows() {
-        const LOCAL: [&str; 8] = [
-            "--ground",
-            "--edge",
-            "--paint",
-            "--card",
-            "--shadow",
-            "--length",
-            "--radius",
-            "--board-zoom",
+        const LOCAL: [&str; 7] = [
+            "--ground", "--edge", "--paint", "--card", "--shadow", "--length", "--radius",
         ];
         const STAGE: [&str; 2] = ["--bg-page", "--bg-surface"];
         for asset in Asset::ALL {
@@ -125,6 +119,7 @@ mod tests {
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
                     .collect();
                 let allowed = name.starts_with("--ub-")
+                    || name.starts_with("--board-")
                     || LOCAL.contains(&name.as_str())
                     || (asset == Asset::SiteCss && STAGE.contains(&name.as_str()));
                 assert!(allowed, "{} reads {name}", asset.file());

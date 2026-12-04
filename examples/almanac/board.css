@@ -54,7 +54,28 @@
   }
 }
 
-/* The canvas is the window under the header, and it scrolls. The page itself does not, so the header stays. */
+/* The board's view as board.js writes it: where the surface is panned to and how far it is scaled. They are registered so that they do
+   not inherit, which keeps a change to them from restyling everything on the board. */
+@property --board-pan-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --board-pan-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --board-scale {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+/* The canvas is the window under the header, and it scrolls. The page itself does not, so the header stays. The grid is 24px and
+   scrolls with the content (local), as the box has no zoom. */
 .board {
   flex: 1 1 auto;
   min-height: 0;
@@ -65,6 +86,7 @@
   background-color: var(--ub-ground);
   background-image: linear-gradient(var(--ub-grid) 1px, transparent 1px), linear-gradient(90deg, var(--ub-grid) 1px, transparent 1px);
   background-size: 24px 24px;
+  background-attachment: local;
   --board-zoom: 1;
 }
 
@@ -155,7 +177,7 @@
   border: 0;
 }
 
-/* The zoom of the frames. The Zoom switch sets it, and board.js sets it too, on the board itself, when a person pinches. */
+/* The zoom of the frames without a script. The Zoom switch sets it. With board.js the surface has the zoom, and the stage ignores this. */
 html:has(#zoom-50:checked) .board {
   --board-zoom: 0.5;
 }
@@ -175,6 +197,17 @@ html:has(#zoom-50:checked) .board {
   overflow: clip;
   touch-action: none;
   cursor: grab;
+  /* The grid belongs to the surface: a cell is 24 layout pixels, so 24 * scale on the screen, and its origin is the surface's own,
+     so a line stays under the same place of a frame at every zoom and pan. A line is 1 screen pixel at every zoom. As the cells
+     get small the lines fade, from full at a cell of 16 screen pixels to none at 8, as a design tool does, so a board that is
+     fitted whole has a plain ground. */
+  --board-cell: calc(24px * var(--board-scale));
+  --board-gain: clamp(0, (var(--board-scale) * 24 - 8) / 8, 1);
+  --board-line: color-mix(in srgb, var(--ub-grid) calc(var(--board-gain) * 100%), transparent);
+  background-image: linear-gradient(var(--board-line) 1px, transparent 1px), linear-gradient(90deg, var(--board-line) 1px, transparent 1px);
+  background-position: var(--board-pan-x) var(--board-pan-y);
+  background-size: var(--board-cell) var(--board-cell);
+  background-attachment: scroll;
 }
 
 .board[data-canvas] .board-canvas {

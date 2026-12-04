@@ -114,6 +114,8 @@ The Theme and the Zoom choice do not carry over to the other board. Each board o
 
 The script makes `.board` a window and `.board-canvas` one surface in it, which a transform pans and zooms. Nothing stops at an edge. The captions scale with the frames, and a screen keeps its window at any zoom, because the iframe is scaled and not resized. The zoom runs from 5% to 400%. While the script runs, a frame takes no pointer, so a drag over a frame pans the board. **Open full window** is the way to click inside a screen.
 
+The grid of the ground belongs to the surface. A cell is 24 layout pixels, so it is drawn at 24 times the zoom on the screen, and the grid moves with the pan, so a line stays under the same place of a frame at every zoom. A line is one screen pixel wide at every zoom. The lines fade as the cells get small, from full strength at a cell of 16 screen pixels (a zoom of about 67%) to none at 8 (about 33%), so a board that is fitted whole has a plain ground. The script writes the view into three custom properties of `.board`, `--board-pan-x`, `--board-pan-y` and `--board-scale`, and `board.css` draws the grid and its fade from them.
+
 ### Gestures
 
 | Input | What it does |
@@ -166,4 +168,4 @@ A server run with `--no-reload` announces nothing, and a board opened from disk 
 
 ## A board without the script
 
-With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, the Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing. The list of boards is a row of links under the header.
+With `board.js` missing or blocked, a board still works as a page. The canvas is a box that scrolls both ways under the header, and its grid is a fixed 24 pixels that scrolls with the content. The Theme and Zoom switches work, and a frame takes clicks and scrolls on its own. The rules in `board.css` that read the `data-canvas` attribute, which the script adds, do nothing. The list of boards is a row of links under the header.

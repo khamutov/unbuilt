@@ -112,6 +112,10 @@
   function apply() {
     const here = nearest(); // reads the layout, so before the write
     canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+    // The ground draws its grid from the same view. board.css holds the colors and the fade, so the script writes only numbers.
+    board.style.setProperty("--board-pan-x", `${view.x}px`);
+    board.style.setProperty("--board-pan-y", `${view.y}px`);
+    board.style.setProperty("--board-scale", String(view.zoom));
     const percent = Math.round(view.zoom * 100);
     if (readout.textContent !== `${percent}%`) readout.textContent = `${percent}%`;
     for (const radio of radios) radio.checked = percent === level(radio);
