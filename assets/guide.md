@@ -77,8 +77,8 @@ It reads `unbuilt.toml` and writes every generated file of every product, and ea
 1. Draw every part of the screen that no component has yet as a component first.
 2. Write `<product>/screens/<name>.html`. Copy an existing screen, and set its `<title>` to the one the app would set. It links only `../tokens.css`, `../themes.css`, stylesheets in `components/` and stylesheets in `screens/`. It has no chrome markers. Keep `<span id="pin-light"></span><span id="pin-dark"></span>` at the start of the body.
 3. Copy each component's markup from its page. Link to another screen by its file name. Write a link to anything else as `href="#"` with a `title` that says why, as in `title="Not drawn yet"`.
-4. Pick the board of the screen's flow. For a new board, copy an existing board, keep its chrome markers and its `<script src="../board.js"></script>`, change its `<h1>`, which names it in the list of boards, remove its rows, and link it in `<section id="screens">` of the index.
-5. Add a row inside `<div class="board-canvas">`. Give it an `id` no other row of the board has and an `<h2>` with text. Add one frame for each window width the project draws. The example uses 1280 for a wide window and 392 for a phone. Each frame shows the screen twice, once for each theme, with the same `width` and `height`:
+4. Pick the board of the screen's flow. For a new board, copy an existing board, keep its chrome markers and its `<script src="../board.js"></script>`, change its `<h1>`, which names it in the list of boards, remove its states, and link it in `<section id="screens">` of the index.
+5. Add a state inside `<div class="board-canvas">`. Give it an `id` no other state of the board has and an `<h2>` with text. Add one frame for each window width the project draws. The example uses 1280 for a wide window and 392 for a phone. Each frame shows the screen twice, once for each theme, with the same `width` and `height`:
 
 ```html
 <section class="board-flow" id="day-late" aria-labelledby="day-late-title">

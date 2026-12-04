@@ -108,7 +108,7 @@ fn pointing_problem(board: &Board, comment: &Comment) -> Option<String> {
     let Some(flow) = board.flow(id) else {
         let known: Vec<&str> = board.flows.iter().map(|f| f.id.as_str()).collect();
         return Some(format!(
-            "flow {id} is not a flow of this board (its flows: {})",
+            "flow {id} is not a state of this board (its states: {})",
             or_none(&known, "none")
         ));
     };
@@ -130,7 +130,7 @@ fn pointing_problem(board: &Board, comment: &Comment) -> Option<String> {
         let mut shown: Vec<&str> = flow.frames.iter().map(|f| f.screen.as_str()).collect();
         shown.dedup();
         return Some(format!(
-            "the flow {id} shows no frame of {screen} (it shows: {})",
+            "the state {id} shows no frame of {screen} (it shows: {})",
             or_none(&shown, "no screen")
         ));
     }
@@ -145,14 +145,14 @@ fn pointing_problem(board: &Board, comment: &Comment) -> Option<String> {
             .collect();
         let widths: Vec<&str> = widths.iter().map(String::as_str).collect();
         return Some(format!(
-            "no frame of {screen} in the flow {id} is {} wide (its widths: {})",
+            "no frame of {screen} in the state {id} is {} wide (its widths: {})",
             width.get(),
             or_none(&widths, "none")
         ));
     }
     if !wide.iter().any(|f| f.theme == Some(*theme)) {
         return Some(format!(
-            "no frame of {screen} at {} in the flow {id} is pinned to the {theme} theme",
+            "no frame of {screen} at {} in the state {id} is pinned to the {theme} theme",
             width.get()
         ));
     }
@@ -257,17 +257,17 @@ mod tests {
     }
 
     #[test]
-    fn a_flow_the_board_does_not_have_is_a_problem() {
+    fn a_state_the_board_does_not_have_is_a_problem() {
         let text = file(&[comment(1, "nope", "null", "null", "null")]);
         let found = problems(&[("p/comments/b.jsonl", &text)]);
         assert_eq!(found.len(), 1);
         assert!(
-            found[0].contains("flow nope is not a flow of this board (its flows: running, idle)")
+            found[0].contains("flow nope is not a state of this board (its states: running, idle)")
         );
     }
 
     #[test]
-    fn a_screen_width_or_theme_that_no_frame_of_the_flow_has_is_a_problem() {
+    fn a_screen_width_or_theme_that_no_frame_of_the_state_has_is_a_problem() {
         let text = file(&[
             comment(1, "running", r#""idle.html""#, "1280", r#""light""#),
             comment(2, "running", r#""run.html""#, "999", r#""light""#),
@@ -286,7 +286,7 @@ mod tests {
         );
         assert!(
             found[2].contains(":3:")
-                && found[2].contains("at 802 in the flow running is pinned to the light theme")
+                && found[2].contains("at 802 in the state running is pinned to the light theme")
         );
         assert!(
             found[3].contains(":4:")

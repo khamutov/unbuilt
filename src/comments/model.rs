@@ -213,7 +213,7 @@ impl Width {
 
 /// Where a comment points. A screen comment is a point inside a screen, in the screen's own CSS
 /// pixels, in the frame of one width and theme. A board comment is a point relative to the
-/// top-left corner of the flow's box, in the canvas's layout pixels.
+/// top-left corner of the state's box, in the canvas's layout pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pin {
     Screen {

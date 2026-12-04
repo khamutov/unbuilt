@@ -21,7 +21,7 @@ The example adds conventions that the check does not hold. The body is `<body cl
 
 ## The markup of a board
 
-A board links `../tokens.css`, `../themes.css`, `../site.css` and `../board.css`, holds the chrome markers, and loads `../board.js` before `</body>`. This is one row of the example, with one frame:
+A board links `../tokens.css`, `../themes.css`, `../site.css` and `../board.css`, holds the chrome markers, and loads `../board.js` before `</body>`. This is one state of the example, with one frame:
 
 ```html
 <body class="board-page ub-text-body-m">
@@ -57,9 +57,9 @@ A board links `../tokens.css`, `../themes.css`, `../site.css` and `../board.css`
 | Part | What reads it |
 |---|---|
 | `.board`, and one `.board-canvas` in it | The check, and `board.js`, which moves and scales the canvas. `board.css` lays the states of the board out in it, as [the layout of a board](#the-layout-of-a-board) says. |
-| `section.board-flow` with an `id` | A row, which is one state of a flow. The check wants a unique `id`. `board.js` flies to it from the address, and a comment names it. |
+| `section.board-flow` with an `id` | A state of the flow. The check wants a unique `id`. `board.js` flies to it from the address, and a comment names it. |
 | The first `h1` of the page | The name of the board in the list of boards. A board with no `h1` is named by its file. See [moving between boards](#moving-between-boards). |
-| The `h2` of a row | The check wants text in it. The list of screens shows it. |
+| The `h2` of a state | The check wants text in it. The list of screens shows it. |
 | `figure.board-frame` | One frame. Its `.board-frame__name` and `.board-frame__size` name it in the list of screens. With `board.js`, the size shows the size the frame has now. |
 | `.board-frame__open` with `data-pin` | A link that opens the screen full-window, in the theme the board shows. |
 | `.board-frame__stage` | The box that holds the two iframes. A pin on a screen is measured from its corner. |
@@ -161,20 +161,20 @@ The `height` of an iframe is the height of the window that the frame stands for,
 - **When.** When an iframe has loaded, when a change to a screen draws a frame again, and when a frame first shows after its theme was not in force. An iframe that is not shown has no layout to measure, so until then it stands at the height of the iframe of the other theme. There is no observer. A frame is measured once for each load of its screen.
 - **How.** The page is measured with the iframe at the height that was written and with its scrollbar off. So a rule such as `100vh` cannot chase the frame, and a scrollbar cannot make lines wrap that do not wrap once the frame is tall enough. The script then looks once more at the frame's new height, and grows it again if the page is still taller. A load takes at most two looks. A browser that ignores the scrollbar switch measures the page with its scrollbar, and the frame comes out taller than its page and never shorter.
 - **The size.** The size in the caption, `.board-frame__size`, and in the list of screens is the size the frame has now, such as `1280 x 1420`. The markup keeps what the author wrote, and the caption shows that again while the frame stands at the height that was written.
-- **The view stays.** Frames load as they come near the view, so a frame can grow while a person looks at another part of the board. The board keeps the place under the middle of the free part of the window where it is. It reads the nearest row title or frame before the change and after it, and pans the view by what that element moved, whether the frame that grew is above it, so that a line below it moves down, or is in its line and makes the line taller. A view that was fitted, by an address, a click in the list, **Fit** or a key, and has not moved since, is fitted again to the same row, frame or board, so that a row stays whole in the window while its frames load. A pan, a zoom or a press on the board ends that.
+- **The view stays.** Frames load as they come near the view, so a frame can grow while a person looks at another part of the board. The board keeps the place under the middle of the free part of the window where it is. It reads the nearest state title or frame before the change and after it, and pans the view by what that element moved, whether the frame that grew is above it, so that a line below it moves down, or is in its line and makes the line taller. A view that was fitted, by an address, a click in the list, **Fit** or a key, and has not moved since, is fitted again to the same state, frame or board, so that a state stays whole in the window while its frames load. A pan, a zoom or a press on the board ends that.
 - **Pins.** A pin is measured from the corner of the frame in the screen's own pixels, so a frame that grows downward does not move it.
 
 ### The list of screens
 
-The script builds a list at the left of the board from the board's markup, so a board holds no list of its own. The list names each row by its `h2`, and under it each frame by its name and the size the frame has now. It starts open when the board is 720 pixels wide or more, and its head, **Screens**, closes and opens it. A click on a row or a frame flies the view to it, fitted to the free part of the window, at no more than 100%. The row nearest the middle of the view is marked with `aria-current`. A fly takes 260 milliseconds, and it is a jump when the viewer's system asks for reduced motion.
+The script builds a list at the left of the board from the board's markup, so a board holds no list of its own. The list names each state by its `h2`, and under it each frame by its name and the size the frame has now. It starts open when the board is 720 pixels wide or more, and its head, **Screens**, closes and opens it. A click on a state or a frame flies the view to it, fitted to the free part of the window, at no more than 100%. The state nearest the middle of the view is marked with `aria-current`. A fly takes 260 milliseconds, and it is a jump when the viewer's system asks for reduced motion.
 
 ### The toolbar
 
 The toolbar at the top right of the board has buttons to zoom out and in, the zoom as a number, **Fit**, which fits the whole board, **Comment**, which turns comment mode on, and a `?` whose title names the gestures. The Zoom switch in the header shares the zoom. The option whose number is the zoom is checked, and neither is checked at any other zoom.
 
-### Links to a row
+### Links to a state
 
-An address that ends in the `id` of a row, such as `boards/month.html#month-empty`, opens the board fitted to that row. With no fragment, the board opens at the top, as wide as the window allows, at no less than 50% and no more than 100%, so a board of many states opens on its first at a size that reads, and **Fit** shows all of them. A click on a row or a frame in the list writes the row's `id` into the address with `history.replaceState`, so the address is a link to where the person is. A change of the fragment while the board is open flies to the row. A pan or a zoom does not change the address. An address that ends in `#comment-<id>` opens [a comment](comments.md#what-a-board-shows).
+An address that ends in the `id` of a state, such as `boards/month.html#month-empty`, opens the board fitted to that state. With no fragment, the board opens at the top, as wide as the window allows, at no less than 50% and no more than 100%, so a board of many states opens on its first at a size that reads, and **Fit** shows all of them. A click on a state or a frame in the list writes the state's `id` into the address with `history.replaceState`, so the address is a link to where the person is. A change of the fragment while the board is open flies to the state. A pan or a zoom does not change the address. An address that ends in `#comment-<id>` opens [a comment](comments.md#what-a-board-shows).
 
 ### When a file changes
 
@@ -185,7 +185,7 @@ While `unbuilt serve` runs, a board shows a change to the folder without a reloa
 | A screen that a frame shows | It loads that screen again in every frame that shows it, in both themes, and each frame keeps its theme pin. |
 | A stylesheet, an image, a font or any other file under the product that is not a page or a note | It loads every frame again, and asks for its own stylesheets again, without reloading the board. |
 | The comment file of this board, `<product>/comments/<board>.jsonl`, as when an agent runs `unbuilt comments resolve` | It reads the comments again, and the pins and the list change in place. |
-| The board's own page, or `board.js` | The page reloads. The board starts again as it opens from its address, at the top, or at the row or the comment that the address names, and the pan and the zoom are lost. |
+| The board's own page, or `board.js` | The page reloads. The board starts again as it opens from its address, at the top, or at the state or the comment that the address names, and the pan and the zoom are lost. |
 | Another page, such as a screen that no frame here shows, a component page, another board or the index, the comment file of another board, or a `.json`, `.md`, `.toml` or `.txt` file | Nothing. |
 | Nothing is known, as after the server stopped and started again | The page reloads. |
 

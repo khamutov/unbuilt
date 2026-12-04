@@ -20,7 +20,7 @@ The comments of a board are one file, `<product>/comments/<board>.jsonl`, such a
 |---|---|---|
 | `id` | A whole number from 1 to 1000000000 | The number on the pin. No two comments of a file share one, and a number is not used again while the file exists. See [the deleted number](#the-deleted-number). |
 | `status` | `"open"` or `"resolved"` | A new comment is open. |
-| `flow` | A string | The `id` of the row, the `section.board-flow`, that the pin is in. A letter or a digit, then letters, digits and `_ . : -`, at most 100 characters. |
+| `flow` | A string | The `id` of the state, the `section.board-flow`, that the pin is in. A letter or a digit, then letters, digits and `_ . : -`, at most 100 characters. |
 | `screen` | A string or `null` | The file name of the screen page that the pin is on, such as `"month-notes.html"`. `null` for a pin on the board outside any frame. |
 | `width` | A whole number from 1 to 100000, or `null` | The `width` of the iframe the pin is on. |
 | `theme` | `"light"`, `"dark"` or `null` | The `data-pin` of that iframe. |
@@ -43,8 +43,8 @@ A comment has one of two shapes.
 
 | Shape | `screen`, `width`, `theme` | `x`, `y` |
 |---|---|---|
-| On a screen | The screen page, the width and the theme of one frame of the row. | The point inside the screen, in the screen's own CSS pixels, from its top-left corner. |
-| On the board | All three are `null`. | The point from the top-left corner of the row's box, in the canvas's layout pixels. |
+| On a screen | The screen page, the width and the theme of one frame of the state. | The point inside the screen, in the screen's own CSS pixels, from its top-left corner. |
+| On the board | All three are `null`. | The point from the top-left corner of the state's box, in the canvas's layout pixels. |
 
 `target` and `target_text` help an agent find the element in the screen's markup. `board.js` writes `target` as the tag of the element under the click, with its `id` and its first two classes, as in `a.al-day__action`. It leaves out a class that starts with `text-` or `ub-text-`. An element with no `id` and no class is written as a path to the nearest of up to four ancestors that has one, as in `button.al-button > svg > path`. The server shapes both fields and does not refuse them. It turns each run of white space into one space, drops control characters, and cuts them to their length.
 
@@ -177,9 +177,9 @@ A browser asks for `/favicon.ico` by itself. When the folder has no such file at
 
 `board.js` draws the comments of a board. It asks `GET /__comments/` once when the board opens.
 
-- **Comment mode.** The **Comment** button or `C` turns it on. A click on a screen opens a form at that point, and a click on a row outside its frames opens one for a pin on the board. Cmd or Ctrl with Enter saves, and Esc drops the form. A write that fails shows the server's sentence under the field and keeps the text.
-- **Pins.** A pin is a numbered marker at its point, the same size at every zoom. An open pin and a resolved pin have different colors. A pin shows with its frame, so the Theme switch hides the pins of the other theme. A comment whose row, screen, width or theme is no longer on the board has no pin. Its entry says `Lost its place`, with the reason.
-- **The list of comments.** It is at the right of the board, under the toolbar. Its head shows the number of open comments. **Open**, **Resolved** and **All** filter it. An entry shows the row, the frame, the text, the target, the time and the replies. Its actions are **Reply**, **Resolve** or **Reopen**, **Edit**, **Delete** and **Copy link**.
+- **Comment mode.** The **Comment** button or `C` turns it on. A click on a screen opens a form at that point, and a click on a state outside its frames opens one for a pin on the board. Cmd or Ctrl with Enter saves, and Esc drops the form. A write that fails shows the server's sentence under the field and keeps the text.
+- **Pins.** A pin is a numbered marker at its point, the same size at every zoom. An open pin and a resolved pin have different colors. A pin shows with its frame, so the Theme switch hides the pins of the other theme. A comment whose state, screen, width or theme is no longer on the board has no pin. Its entry says `Lost its place`, with the reason.
+- **The list of comments.** It is at the right of the board, under the toolbar. Its head shows the number of open comments. **Open**, **Resolved** and **All** filter it. An entry shows the state, the frame, the text, the target, the time and the replies. Its actions are **Reply**, **Resolve** or **Reopen**, **Edit**, **Delete** and **Copy link**.
 - **Opening one.** A click on an entry flies to its pin, and switches the theme when the pin is on a frame of the other theme. The address then ends in `#comment-<id>`, and a board opened at that address opens the comment.
 - **Fresh.** The board reads the file again when the file changes on disk, as when an agent runs `unbuilt comments resolve`, and when its window gets the focus back. The pins and the list change in place, and the view stays where it is. A form that is open is not touched: its text, its entry and its pin stay as they are, and the list catches up when the form is saved or closed. A server run with `--no-reload` sends no change, so only the focus reads the file again.
 
@@ -222,7 +222,7 @@ A first line counts the comments, and two last lines show the commands that answ
 `check` prints each problem as `FILE:LINE: [comment] MESSAGE` and a count, or a line that starts with `ok:`:
 
 ```
-almanac/comments/month.jsonl:3: [comment] flow nope is not a flow of this board (its flows: month-notes, month-empty, day-open)
+almanac/comments/month.jsonl:3: [comment] flow nope is not a state of this board (its states: month-notes, month-empty, day-open)
 ```
 
 A change prints one line, such as `Resolved comment 1 on almanac/month.`. A resolve of a resolved comment prints ``Nothing changed: comment 1 on almanac/month is already resolved. Use `reply` to add to it.``

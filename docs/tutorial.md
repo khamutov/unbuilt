@@ -130,7 +130,7 @@ current  acme/components/top-bar.html
 current  acme/index.html
 ```
 
-On the Month board, go to the row **A new month, no notes yet**. The button **Write today's note** and the bar beside day 1 are green in every frame. Switch the theme. They are green in the dark theme too, in a lighter green. The screens name `var(--border-line)` and never a color, so one line of the source changes all of them. [The token source](tokens.md) describes every type and rule of the source.
+On the Month board, go to the state **A new month, no notes yet**. The button **Write today's note** and the bar beside day 1 are green in every frame. Switch the theme. They are green in the dark theme too, in a lighter green. The screens name `var(--border-line)` and never a color, so one line of the source changes all of them. [The token source](tokens.md) describes every type and rule of the source.
 
 ## 6. Break a rule
 
@@ -321,7 +321,7 @@ A screen that no board shows is a screen that nobody reviews, so the check wants
 
 ## 9. Put the screen on a board
 
-Write the board `acme/boards/review.html`. It has one row, and the row has two frames, a wide window 1280 pixels wide and a phone 392 pixels wide. Each frame shows the screen twice, once pinned to each theme, and the **Theme** switch shows one of the two:
+Write the board `acme/boards/review.html`. It has one state, and the state has two frames, a wide window 1280 pixels wide and a phone 392 pixels wide. Each frame shows the screen twice, once pinned to each theme, and the **Theme** switch shows one of the two:
 
 ```html
 <!doctype html>

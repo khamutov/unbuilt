@@ -1503,7 +1503,7 @@ mod boards {
     }
 
     #[test]
-    fn a_board_without_a_flow_is_refused() {
+    fn a_board_without_a_state_is_refused() {
         let fixture = changed_screens(
             B,
             r#"class="board-flow" id="s""#,
@@ -1513,14 +1513,14 @@ mod boards {
         assert_eq!(
             found
                 .iter()
-                .map(|p| p.message.contains("flow"))
+                .map(|p| p.message.contains("a board has a state"))
                 .collect::<Vec<_>>(),
             [true]
         );
     }
 
     #[test]
-    fn a_flow_has_an_id_an_address_can_name() {
+    fn a_state_has_an_id_an_address_can_name() {
         let fixture = changed_screens(B, r#"class="board-flow" id="s""#, r#"class="board-flow""#);
         let found = fixture.only(Rule::Board, "has an id");
         assert_eq!(found.line, 4);
@@ -1528,17 +1528,17 @@ mod boards {
     }
 
     #[test]
-    fn two_flows_with_one_id_are_refused_on_the_second() {
+    fn two_states_with_one_id_are_refused_on_the_second() {
         let fixture = changed_screens(
             B,
             "</section>",
             "</section>\n<section class=\"board-flow\" id=\"s\"><h2>Again</h2></section>",
         );
-        let found = fixture.only(Rule::Board, "two flows");
+        let found = fixture.only(Rule::Board, "two states");
         assert_eq!(found.line, 14);
         assert_eq!(
             found.message,
-            "the id s names two flows, and an address can name one"
+            "the id s names two states, and an address can name one"
         );
     }
 

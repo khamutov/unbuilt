@@ -148,12 +148,12 @@ almanac/boards/month.html:74: [frame] the frame of month-empty.html at 1280 x 68
 A board holds what `board.js` reads, and every screen is on a board.
 
 - A board has an element with the class `board` and one with the class `board-canvas`.
-- It has at least one row, a `<section class="board-flow">`. Each row has an `id` that no other row has, and an `<h2>` with text.
+- It has at least one state, a `<section class="board-flow">`. Each state has an `id` that no other state has, and an `<h2>` with text.
 - `data-columns` on the canvas, when it has one, is a whole number from 1 to 64, written as `3` and not as `03` or `+3`, which are the numbers that [the layout of a board](boards.md#the-layout-of-a-board) has a rule for.
 - Every screen page of a product is shown by a frame on some board.
 
 ```
 almanac/boards/month.html:23: [board] data-columns is the number of columns of the canvas, a whole number from 1 to 64 such as "3", and "three" is not one
-almanac/boards/month.html:60: [board] a flow has an id, so that an address like the board's page and #id opens the board on it
+almanac/boards/month.html:60: [board] a state has an id, so that an address like the board's page and #id opens the board on it
 almanac/screens/day-empty.html:1: [board] this screen is shown by no frame on a board
 ```

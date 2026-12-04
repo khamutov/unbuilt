@@ -1071,7 +1071,7 @@ fn describe(dir: &Path, product: &ProductName, board: &BoardName, comment: &Comm
             rows.push((
                 "point",
                 format!(
-                    "x {}, y {}, from the top-left corner of the flow's box, in the canvas's \
+                    "x {}, y {}, from the top-left corner of the state's box, in the canvas's \
                      layout pixels",
                     point.x, point.y
                 ),

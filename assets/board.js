@@ -553,7 +553,7 @@
   // turns into a place on the board's box, and `shown` is false while the theme in force hides the frame that the pin is on.
   function whereIs(c) {
     const flow = flows.find((f) => f.id === c.flow);
-    if (!flow) return { lost: `The row ${c.flow} is not on this board any more.` };
+    if (!flow) return { lost: `The state ${c.flow} is not on this board any more.` };
     if (c.screen === null) {
       const { section } = flow;
       return { flow, at: () => ({ x: section.offsetLeft + c.x, y: section.offsetTop + c.y }), shown: () => true, fit: () => flow.rect() };
@@ -570,7 +570,7 @@
         fit: () => bounds([frame.figure]),
       };
     }
-    return { flow, lost: `${c.screen} at ${c.width} pixels in the ${c.theme} theme is not in the row ${flow.title} any more.` };
+    return { flow, lost: `${c.screen} at ${c.width} pixels in the ${c.theme} theme is not in the state ${flow.title} any more.` };
   }
 
   // What the elements are called in a comment, so that an agent can find one in a screen's markup: the tag with its id and its
@@ -1109,7 +1109,7 @@
   // A change to the layout under the view, as a frame that grows is, must not move what a person looks at. The place under the middle of
   // the free window is held to the nearest head or frame, and whatever shifts that element pans the view the other way. It does not matter
   // whether the frame that grew is in a line above that element, or in its own line, where it makes the line taller and moves the lines
-  // below it, as the element is read in both directions. A view that rests at a fit is fitted again to what it fitted, so that a row stays
+  // below it, as the element is read in both directions. A view that rests at a fit is fitted again to what it fitted, so that a state stays
   // whole in the window while its frames load. Only the heads and the frames are read, and only when a frame has changed.
   function steady(change) {
     const a = free();

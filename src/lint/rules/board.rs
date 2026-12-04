@@ -1,6 +1,6 @@
 //! The rule `board`: every screen page is shown by a frame on some board, and a board holds what
-//! `board.js` reads: one canvas, and flows that each have an id, which an address names, and a
-//! heading, which the list of screens shows. A canvas may set how many columns its flows stand in
+//! `board.js` reads: one canvas, and states that each have an id, which an address names, and a
+//! heading, which the list of screens shows. A canvas may set how many columns its states stand in
 //! with `data-columns`.
 
 use crate::lint::folder::{Folder, Kind, Product};
@@ -12,7 +12,7 @@ use std::path::Path;
 /// The most columns that `board.css` has a rule for, so the most that `data-columns` may ask for.
 const MOST_COLUMNS: u8 = 64;
 
-/// The canvas and the flows of a board.
+/// The canvas and the states of a board.
 pub fn board(folder: &Folder, path: &Path, page: &Page) -> Vec<Problem> {
     let mut found = Vec::new();
     for needed in ["board", "board-canvas"] {
@@ -48,7 +48,7 @@ pub fn board(folder: &Folder, path: &Path, page: &Page) -> Vec<Problem> {
             path,
             1,
             Rule::Board,
-            "a board has a flow, a section of the class board-flow with an id and an h2, and the list of screens is built from them",
+            "a board has a state, a section of the class board-flow with an id and an h2, and the list of screens is built from them",
         ));
     }
     let mut ids = HashSet::new();
@@ -58,13 +58,13 @@ pub fn board(folder: &Folder, path: &Path, page: &Page) -> Vec<Problem> {
                 path,
                 flow.line,
                 Rule::Board,
-                "a flow has an id, so that an address like the board's page and #id opens the board on it",
+                "a state has an id, so that an address like the board's page and #id opens the board on it",
             )),
             Some(id) if !ids.insert(id) => found.push(folder.problem(
                 path,
                 flow.line,
                 Rule::Board,
-                format!("the id {id} names two flows, and an address can name one"),
+                format!("the id {id} names two states, and an address can name one"),
             )),
             Some(_) => {}
         }
@@ -73,7 +73,7 @@ pub fn board(folder: &Folder, path: &Path, page: &Page) -> Vec<Problem> {
                 path,
                 flow.line,
                 Rule::Board,
-                "a flow has an h2 with a title, which the list of screens shows",
+                "a state has an h2 with a title, which the list of screens shows",
             ));
         }
     }

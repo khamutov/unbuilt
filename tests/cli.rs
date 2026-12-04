@@ -82,7 +82,7 @@ fn list_all_adds_the_resolved_ones_with_their_replies_and_a_board_comment_says_w
     );
     assert!(
         ran.out
-            .contains("from the top-left corner of the flow's box")
+            .contains("from the top-left corner of the state's box")
     );
 }
 
@@ -440,19 +440,19 @@ fn check_fails_for_each_kind_of_broken_file_and_names_file_line_and_reason() {
             "demo.jsonl:2: [comment] id 1 is already used on line 1",
         ),
         (
-            "an unknown flow",
+            "an unknown state",
             line(&|l| l.replace(r#""flow":"running""#, r#""flow":"gone""#)),
-            "demo.jsonl:1: [comment] flow gone is not a flow of this board (its flows: running, idle)",
+            "demo.jsonl:1: [comment] flow gone is not a state of this board (its states: running, idle)",
         ),
         (
-            "a screen the flow does not show",
+            "a screen the state does not show",
             line(&|l| l.replace("demo-running.html", "demo-idle.html")),
-            "demo.jsonl:1: [comment] the flow running shows no frame of demo-idle.html",
+            "demo.jsonl:1: [comment] the state running shows no frame of demo-idle.html",
         ),
         (
             "a width no frame has",
             line(&|l| l.replace(r#""width":1280"#, r#""width":640"#)),
-            "demo.jsonl:1: [comment] no frame of demo-running.html in the flow running is 640 wide",
+            "demo.jsonl:1: [comment] no frame of demo-running.html in the state running is 640 wide",
         ),
         (
             "a theme no frame has",
@@ -462,7 +462,7 @@ fn check_fails_for_each_kind_of_broken_file_and_names_file_line_and_reason() {
                     r#""flow":"idle","screen":"demo-idle.html""#,
                 )
             }),
-            "demo.jsonl:1: [comment] no frame of demo-idle.html at 1280 in the flow idle is pinned to the dark theme",
+            "demo.jsonl:1: [comment] no frame of demo-idle.html at 1280 in the state idle is pinned to the dark theme",
         ),
     ];
     for (what, content, expected) in cases {
