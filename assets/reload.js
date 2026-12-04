@@ -9,6 +9,10 @@
   const STREAM = "/__changes";
   const RETRY = 30000; // milliseconds before a stream that the server refused is asked for again
   const NOTES = /\.(jsonl?|md|toml|txt)$/i; // files that no page draws
+  // The id of the last change that this page knows of: the last one before the server sent the page, and then the last one it was told
+  // of. The page listens some time after it was sent, so it names this id when it asks for the stream, and the stream starts with what
+  // changed after it.
+  let known = document.currentScript?.dataset.since ?? "";
 
   // A screen that a board frames is the board's to refresh, so it listens to nothing.
   try {
@@ -33,36 +37,34 @@
   }
   if (channel) {
     channel.onmessage = (message) => {
-      const { paths, stale } = message.data ?? {};
+      const { paths, stale, id } = message.data ?? {};
+      if (typeof id === "string") known = id;
       if (Array.isArray(paths)) announce({ paths, stale: stale === true });
     };
   }
   const tell = (detail) => {
-    channel?.postMessage(detail);
+    channel?.postMessage({ ...detail, id: known });
     announce(detail);
   };
 
   // The stream. A browser keeps few connections to one server, six for HTTP/1.1, and a stream holds one for as long as it is open, so
   // pages would use them all and then nothing else would load. One page of the browser holds the stream and tells the others over a
-  // channel, and the others wait on a lock that the page releases when it goes away, as when it is closed or reloaded.
+  // channel, and the others wait on a lock that the page releases when it goes away, as when it is closed or reloaded. A stream that
+  // breaks is asked for again by the browser, which names the last event it had, and the server tells what came since or that it cannot.
   function listen() {
-    let missed = false; // the stream broke, and what came while it was down is not known
     const connect = () => {
-      const source = new EventSource(STREAM);
-      source.onopen = () => {
-        if (missed) tell({ paths: [], stale: true });
-        missed = false;
-      };
+      const source = new EventSource(known ? `${STREAM}?since=${encodeURIComponent(known)}` : STREAM);
       source.onmessage = (message) => {
         try {
-          const { paths } = JSON.parse(message.data);
-          if (Array.isArray(paths)) tell({ paths, stale: false });
+          const { paths, stale } = JSON.parse(message.data);
+          if (!Array.isArray(paths)) return;
+          known = message.lastEventId || known;
+          tell({ paths, stale: stale === true });
         } catch {
           // an event that is not one of ours says nothing
         }
       };
       source.onerror = () => {
-        missed = true;
         if (source.readyState === EventSource.CLOSED) setTimeout(connect, RETRY);
       };
     };

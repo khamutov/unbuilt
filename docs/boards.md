@@ -180,7 +180,7 @@ An address that ends in the `id` of a state, such as `boards/month.html#month-em
 
 ### When a file changes
 
-While `unbuilt serve` runs, a board shows a change to the folder without a reload, and it keeps its pan, zoom, theme, open comment and comment mode. The server tells the page which files changed, as [live updates](comments.md#live-updates) describes, and `board.js` decides what each one means for the board.
+While `unbuilt serve` runs, a board shows a change to the folder without a reload, and it keeps its pan, zoom, theme, open comment and comment mode. The server tells the page which files changed, as [live updates](comments.md#live-updates) describes, and `board.js` decides what each one means for the board. A change made while the board loads, before it listens, is told to it as soon as it listens, so a screen edited the moment the board opens is drawn again too.
 
 | What changed | What the board does |
 |---|---|

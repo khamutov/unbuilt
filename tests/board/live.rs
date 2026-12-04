@@ -2,7 +2,7 @@
 //! with `--no-reload`.
 
 use crate::browser::{Browser, Modifiers};
-use crate::support::{Board, Site, eventually, js, screen, states_board};
+use crate::support::{Board, Site, WAIT, eventually, js, screen, states_board};
 use serde_json::Value;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -84,6 +84,57 @@ pub fn an_edited_screen_redraws_only_its_frames_and_keeps_the_view(browser: &Bro
         "the light frames to show the new title too",
         &showing("month-notes.html", "Notes of March"),
     );
+}
+
+/// A change that the server announces before the board listens, as one made while the board and its
+/// frames load, is drawn as soon as the board listens, and the board does not reload. Another
+/// window of the site holds the lock that the board waits for before it opens its stream, so the
+/// change comes first, as it does when the lock or the connection is slow.
+pub fn a_change_announced_before_the_board_listens_is_drawn_when_it_listens(browser: &Browser) {
+    let site = Site::example();
+    let mut holder = browser.page().unwrap();
+    let file = site.url("almanac/tokens.css");
+    holder.navigate(&file).unwrap();
+    let opened = format!(
+        "location.href === {} && document.readyState === 'complete'",
+        js(&file)
+    );
+    holder
+        .wait_for("a file with no script to open", &opened, WAIT)
+        .unwrap();
+    holder
+        .eval("navigator.locks.request('unbuilt:stream', () => new Promise(() => {})) && true")
+        .unwrap();
+    holder
+        .wait_for(
+            "the window to hold the lock of the stream",
+            &lock("held"),
+            WAIT,
+        )
+        .unwrap();
+
+    let mut board = Board::open(browser, site, MONTH);
+    board.loaded();
+    board.wait("the board to wait for the lock", &lock("pending"));
+    board.eval::<Value>("window.beforeTheChange = true");
+    let mut changes = board.site.changes();
+    board.site.edit(NOTES, OLD_TITLE, NEW_TITLE);
+    assert_eq!(changes.paths(), [NOTES], "the change was announced");
+
+    drop(holder);
+    board.wait(
+        "both frames of the screen to show the new title",
+        &showing("month-notes.html", "Notes of March"),
+    );
+    let kept: bool = board.eval("window.beforeTheChange === true");
+    assert!(kept, "the board did not reload");
+}
+
+/// Holds when a window of the site has the lock of the stream in `state`, `held` or `pending`.
+fn lock(state: &str) -> String {
+    format!(
+        "navigator.locks.query().then((q) => q.{state}.some((l) => l.name === 'unbuilt:stream'))"
+    )
 }
 
 /// A form that is open keeps its text and its place while the screen under it is drawn again, and

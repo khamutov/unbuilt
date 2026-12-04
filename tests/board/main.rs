@@ -86,6 +86,7 @@ fn main() -> ExitCode {
         Browser selection::an_element_that_is_gone_drops_the_selection,
         Browser selection::closing_a_board_clears_only_the_selection_it_made,
         Browser live::an_edited_screen_redraws_only_its_frames_and_keeps_the_view,
+        Browser live::a_change_announced_before_the_board_listens_is_drawn_when_it_listens,
         Browser live::an_edit_keeps_the_draft_of_an_open_form,
         Browser live::an_edited_stylesheet_shows_without_a_reload,
         Browser live::an_edit_to_the_boards_own_page_reloads_the_page,

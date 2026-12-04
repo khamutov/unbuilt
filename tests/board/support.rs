@@ -178,6 +178,23 @@ impl Site {
         self.get_json("/__selection")["selection"].clone()
     }
 
+    /// A stream of the server's changes, as a page opens one, for a test to know when a change has
+    /// been announced.
+    pub fn changes(&self) -> Changes {
+        let port = self.server.port();
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        write!(
+            stream,
+            "GET /__changes HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        Changes {
+            stream,
+            read: Vec::new(),
+        }
+    }
+
     /// The lines of the comment file of a board of the Almanac product, each as JSON, in file order.
     /// A board with no file has none.
     pub fn comments(&self, board: &str) -> Vec<Value> {
@@ -207,6 +224,37 @@ impl Site {
             code,
             out: String::from_utf8_lossy(&out).into_owned(),
             err: String::from_utf8_lossy(&err).into_owned(),
+        }
+    }
+}
+
+/// The server's stream of changes, from [`Site::changes`].
+pub struct Changes {
+    stream: TcpStream,
+    read: Vec<u8>,
+}
+
+impl Changes {
+    /// The paths of the next change that the server announces, which must come within [`WAIT`].
+    pub fn paths(&mut self) -> Vec<String> {
+        let until = Instant::now() + WAIT;
+        loop {
+            let text = String::from_utf8_lossy(&self.read).into_owned();
+            if let Some(start) = text.find("data: ").map(|at| at + "data: ".len())
+                && let Some(end) = text[start..].find('\n').map(|at| start + at)
+            {
+                let event: Value = serde_json::from_str(&text[start..end]).unwrap();
+                self.read.drain(..end);
+                return serde_json::from_value(event["paths"].clone()).unwrap();
+            }
+            assert!(
+                Instant::now() < until,
+                "waited {WAIT:?} in vain for the server to announce a change"
+            );
+            let mut chunk = [0u8; 4096];
+            let n = self.stream.read(&mut chunk).unwrap();
+            assert_ne!(n, 0, "the stream closed: {text:?}");
+            self.read.extend_from_slice(&chunk[..n]);
         }
     }
 }
