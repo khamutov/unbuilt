@@ -15,6 +15,13 @@ path = "src/lib.rs"
 name = "unbuilt"
 path = "src/main.rs"
 
+# The board's tests run the real board in a headless Chrome that the tests share, and their own
+# runner stops that browser when they end, which the libtest harness gives no place for.
+[[test]]
+name = "board"
+path = "tests/board/main.rs"
+harness = false
+
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.229", features = ["derive"] }
