@@ -20,6 +20,14 @@ impl Lines {
     pub fn line(&self, offset: usize) -> usize {
         self.starts.partition_point(|start| *start <= offset)
     }
+
+    /// The column, counted from 1 in characters, that the byte offset is at in its line. `text` is
+    /// the text that `new` was given.
+    pub fn column(&self, text: &str, offset: usize) -> usize {
+        let start = self.starts[self.line(offset) - 1];
+        text.get(start..offset)
+            .map_or(1, |before| before.chars().count() + 1)
+    }
 }
 
 #[cfg(test)]
@@ -35,5 +43,15 @@ mod tests {
         assert_eq!(lines.line(5), 4);
         assert_eq!(lines.line(99), 4);
         assert_eq!(Lines::new("").line(0), 1);
+    }
+
+    #[test]
+    fn a_column_counts_characters_from_the_start_of_the_line() {
+        let text = "ab\n é<i>\n";
+        let lines = Lines::new(text);
+        assert_eq!(lines.column(text, 0), 1);
+        assert_eq!(lines.column(text, 1), 2);
+        assert_eq!(lines.column(text, 3), 1);
+        assert_eq!(lines.column(text, text.find('<').unwrap()), 3);
     }
 }

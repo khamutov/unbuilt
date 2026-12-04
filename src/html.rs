@@ -32,6 +32,8 @@ pub enum Token {
         attrs: Attrs,
         /// The line, counted from 1, where the tag opens.
         line: usize,
+        /// The column of its `<` in that line, counted from 1 in characters.
+        column: usize,
     },
     End {
         name: String,
@@ -244,6 +246,7 @@ impl Reader<'_> {
     fn start_tag(&mut self, at: usize) -> Option<usize> {
         let tag = self.tag(at + 1)?;
         let line = self.line_of(at);
+        let column = self.lines.column(self.text, at);
         let raw = RAW_TEXT
             .contains(&tag.name.as_str())
             .then_some(false)
@@ -257,6 +260,7 @@ impl Reader<'_> {
             name: tag.name,
             attrs: tag.attrs,
             line,
+            column,
         });
         if tag.self_closing {
             self.tokens.push(Token::End { name, line });
@@ -547,6 +551,18 @@ mod tests {
             found,
             [("html".into(), 1), ("body".into(), 2), ("p".into(), 5)]
         );
+    }
+
+    #[test]
+    fn a_start_tag_has_the_column_of_its_angle_bracket_in_characters() {
+        let columns: Vec<usize> = tokenize("<ul>\n  <li>é<b>x</b>\n<li>")
+            .into_iter()
+            .filter_map(|token| match token {
+                Token::Start { column, .. } => Some(column),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(columns, [1, 3, 8, 1]);
     }
 
     #[test]

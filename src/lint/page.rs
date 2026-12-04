@@ -172,7 +172,9 @@ pub fn read(text: &str, locate: &dyn Locate) -> Page {
     let mut style_blocks = Vec::new();
     for token in tokenize(text) {
         match token {
-            Token::Start { name, attrs, line } => {
+            Token::Start {
+                name, attrs, line, ..
+            } => {
                 if name == "script" {
                     let src = trim(attrs.get("src").unwrap_or_default());
                     reading.script = Some(page.scripts.len());
