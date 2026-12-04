@@ -487,7 +487,7 @@ fn write(state: &State, request: &Request, rest: &str, body: &mut ReadBody) -> R
 
 /// `/__selection`: what the reviewer has selected, which the board tells and an agent asks for.
 /// `GET` reads it, `PUT` replaces it, and `DELETE` clears it, which is no error when nothing was
-/// selected. Every answer says which release this is and which folder it serves, so that an
+/// selected. A clear names a board, and takes away only the selection that board made. Every answer says which release this is and which folder it serves, so that an
 /// agent can tell this server from another that answers on the port, and a server of the folder
 /// of another project from its own.
 fn selected(state: &State, request: &Request, body: &mut ReadBody) -> Response {
@@ -519,7 +519,18 @@ fn selected(state: &State, request: &Request, body: &mut ReadBody) -> Response {
             if let Err(refused) = guard(state, request, selection::PROOF, false) {
                 return refused;
             }
-            *state.selected() = None;
+            let query = request
+                .target
+                .split_once('?')
+                .map_or("", |(_, query)| query);
+            let (product, board) = match selection::clearer(query) {
+                Ok(named) => named,
+                Err(refusal) => return Response::error(400, refusal.message()),
+            };
+            let mut held = state.selected();
+            if held.as_ref().is_some_and(|s| s.is_of(&product, &board)) {
+                *held = None;
+            }
         }
         _ => return Response::not_allowed("GET, HEAD, PUT, DELETE"),
     }

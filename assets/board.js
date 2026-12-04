@@ -738,6 +738,7 @@
   chosenBox.hidden = true;
   pinLayer.append(chosenBox);
   let chosen = null; // { screen, flow, el, target, target_text, target_nth, target_of }: the screen is the one of its theme that shows
+  const own = `?product=${product}&board=${boardName}`; // what a clear says about who sends it
   let told = ""; // what the server was last sent, as the JSON of a selection, or "" when it was told there is none
   let telling = false;
   const selectable = () => commentable && review.save === true;
@@ -765,7 +766,7 @@
     try {
       for (let now = asked(); now !== told; now = asked()) {
         told = now;
-        await fetch(ADDRESS.selection, { method: now ? "PUT" : "DELETE", headers: { "Content-Type": "application/json", "X-Design-Selection": "1" }, body: now || undefined });
+        await fetch(ADDRESS.selection + (now ? "" : own), { method: now ? "PUT" : "DELETE", headers: { "Content-Type": "application/json", "X-Design-Selection": "1" }, body: now || undefined });
       }
     } catch {
       // a server that keeps no selection: the box is still drawn, and nothing is told
@@ -773,15 +774,17 @@
       telling = false;
     }
   }
-  // A board that is closed or reloaded has no selection any more, and the server is told so. A selection of another board is left alone.
+  // A board that is closed or reloaded has no selection any more, and the server is told so. The server holds one selection for every board
+  // that is open, so a clear names the board that sends it, and the server clears the selection only when that board made it.
   addEventListener("pagehide", () => {
-    if (told) fetch(ADDRESS.selection, { method: "DELETE", headers: { "X-Design-Selection": "1" }, keepalive: true }).catch(() => {});
+    if (told) fetch(ADDRESS.selection + own, { method: "DELETE", headers: { "X-Design-Selection": "1" }, keepalive: true }).catch(() => {});
   });
 
   function choose(over) {
     const named = over?.shows && over.el ? describe(over.el, review.limits, true) : null;
     if (!named?.target) return unchoose();
     chosen = { screen: over.shows, flow: over.flow.id, el: over.el, ...named };
+    told = ""; // a click is always said, as another board may have selected since the last one and the server holds that one now
     paintChosen();
     tell();
   }

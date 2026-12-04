@@ -9,13 +9,13 @@ A selection is not a comment. It has no text, no status and no replies, and noth
 Selecting needs no mode. A click on an element of a screen selects it, and a drag still pans the board. [A press that moves 4 pixels is a drag](boards.md#gestures).
 
 - **The outline.** The selected element has a steady box in the tool's blue, with a tint inside and a halo outside, and a label with the element's short selector, as `a.al-day__action`. The label is above the box, and inside it where the board ends above the box. The outline under the pointer in comment mode is a bare box that moves with the pointer, so the two do not look alike.
-- **One at a time.** A second click selects the second element and drops the first.
+- **One at a time.** A second click selects the second element and drops the first. A click always tells the server, even on the element that the board already shows as selected, so the latest click on any board is the selection that the server holds.
 - **Clearing.** Esc clears it. So does a click on the ground or on the text of a state, anywhere that is not an element of a screen. A click on the toolbar, the list of screens or the list of comments keeps it. Esc closes the list of boards first if it is open, then drops an open comment form, then leaves comment mode, and only then clears the selection.
 - **Following.** The box is placed from the element's own box, so it stays on the element through a pan, a zoom, and a frame above it that grows. When a change to the folder draws the screen again, the board finds the element again in the new page by its selector and its place among the matches, as [the source finder](comments.md#finding-the-element-in-the-source) does. When the element is gone, the selection ends and the server is told.
 - **The theme.** When the Theme switch shows the other theme, the selection moves to the same element in the other theme's frame. The server is told the new theme. When that page has not loaded yet, the box waits and appears when it has.
 - **Comment mode.** A click in comment mode adds a comment, as it did. It leaves a selection that was made before as it is.
 - **A board that cannot save.** A board that is not served by `unbuilt serve`, such as one opened from disk or from a static server, selects nothing, because no server would hear of it. The same rule turns off **Comment** there.
-- **Closing.** A board that is closed or reloaded clears the selection that it told the server.
+- **Closing.** A board that is closed or reloaded clears the selection that it told the server, and only that one. When another board has selected something since, the server holds that board's selection, and the clear leaves it.
 
 ## The endpoint
 
@@ -25,7 +25,9 @@ The server answers at `/__selection`, beside `/__comments/`. It holds at most on
 |---|---|
 | `GET`, `HEAD` | Reads the selection. |
 | `PUT` | Replaces it with the one in the body. |
-| `DELETE` | Clears it. Clearing when nothing is selected is no error. |
+| `DELETE` | Clears it, when the board that the address names made it. Clearing when nothing is selected is no error. |
+
+The server holds one selection for every board that is open, so a `DELETE` says which board is clearing, in the query of its address: `DELETE /__selection?product=almanac&board=month`. The server clears the selection when its `product` and `board` are those, and leaves it when they are not, so a board that closes does not take away what another board selected after it. Its answer is a 200 either way, and says what is held now. Both names are needed, each once, and the server refuses an address that has other keys.
 
 Every answer, to a read and to a write, is JSON of one shape:
 
@@ -65,6 +67,7 @@ An error answers `{"error":"<a sentence>"}`, and the sentence never quotes a hea
 | 403 | A `PUT` or a `DELETE` with no `X-Design-Selection: 1`. |
 | 411 | A `PUT` whose body is chunked or has no `Content-Length`. |
 | 400 | `Content-Length` is not a number, the body is shorter than it says, is not a JSON object, or holds a key or a value that does not fit. |
+| 400 | A `DELETE` whose address does not name a product and a board, each once, or names one that is no name this design uses. |
 | 413 | `Content-Length` is over 16384. The body is not read. |
 | 404 | The product or the board has no page. |
 
@@ -156,7 +159,7 @@ The folders are compared by real path, so `.`, `../design` and a link to the fol
 
 ## Limits
 
-- **One selection for a server.** Two boards open in two windows share it, and the latest click wins. A board that is closed clears the selection when it made it, so closing one window can clear what another showed.
+- **One selection for a server.** Two boards open in two windows share it, and the latest click wins. A board that closes, or that clears, takes away only the selection that it made, so a window that closes leaves what another board selected after it. Two windows of the same board are one board to the server, and the clear of one takes away what the other selected.
 - **The server must run.** The selection lives in the server's memory and only there. It is not kept across a restart, and `unbuilt selection` finds nothing when no server runs.
 - **A port is needed.** The command does not look for a running server. A server on another port than the one given is not found, and one that serves another folder is refused.
 - **The source, not the browser.** The command finds the element in the screen file on disk, so an element that a script of the page makes has no line, and the row says so.

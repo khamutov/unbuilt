@@ -102,6 +102,40 @@ impl Selection {
     }
 }
 
+impl Selection {
+    /// Whether the board `product` and `board` name is the one that made this selection.
+    pub fn is_of(&self, product: &ProductName, board: &BoardName) -> bool {
+        self.product == *product && self.board == *board
+    }
+}
+
+/// The board that a clear names, from the query of the address it is sent to: `product=<name>` and
+/// `board=<name>`, each once, and nothing else. The server holds one selection for every board
+/// that is open, so a clear that named no board could take away what another board made.
+pub fn clearer(query: &str) -> Result<(ProductName, BoardName), Refusal> {
+    let refused = || {
+        Refusal::invalid(format!(
+            "a clear names the board that made the selection, as {PATH}?product=<name>&board=<name>"
+        ))
+    };
+    let (mut product, mut board) = (None, None);
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').ok_or_else(refused)?;
+        let slot = match key {
+            "product" => &mut product,
+            "board" => &mut board,
+            _ => return Err(refused()),
+        };
+        if slot.replace(value).is_some() {
+            return Err(refused());
+        }
+    }
+    let (Some(product), Some(board)) = (product, board) else {
+        return Err(refused());
+    };
+    Ok((ProductName::parse(product)?, BoardName::parse(board)?))
+}
+
 impl Serialize for Selection {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]

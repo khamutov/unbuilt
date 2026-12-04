@@ -52,9 +52,20 @@ fn start(tree: &Tree) -> Running {
         .spawn()
 }
 
-/// One request on a connection of its own, and the answer read until the server closes.
+/// One request to the selection on a connection of its own, and the answer read until the server
+/// closes.
 fn send(port: u16, method: &str, headers: &[(&str, String)], body: Option<&str>) -> Answer {
-    let mut text = format!("{method} /__selection HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n");
+    send_to(port, method, "/__selection", headers, body)
+}
+
+fn send_to(
+    port: u16,
+    method: &str,
+    address: &str,
+    headers: &[(&str, String)],
+    body: Option<&str>,
+) -> Answer {
+    let mut text = format!("{method} {address} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n");
     for (name, value) in headers {
         text.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -103,8 +114,18 @@ fn put(port: u16, body: &Value) -> Answer {
     send(port, "PUT", &page(port), Some(&body.to_string()))
 }
 
-fn clear(port: u16) -> Answer {
-    send(port, "DELETE", &page(port), None)
+/// A clear sent by the board that `link` names, as that board sends it.
+fn clear(port: u16, link: &Value) -> Answer {
+    clear_as(
+        port,
+        link["product"].as_str().unwrap(),
+        link["board"].as_str().unwrap(),
+    )
+}
+
+fn clear_as(port: u16, product: &str, board: &str) -> Answer {
+    let address = format!("/__selection?product={product}&board={board}");
+    send_to(port, "DELETE", &address, &page(port), None)
 }
 
 /// The fourth day's link of a screen, as the board sends it.
@@ -160,11 +181,114 @@ fn a_selection_is_kept_then_replaced_by_the_next_and_then_cleared() {
     assert_eq!(put(port, &phone).status, 200);
     assert_eq!(read(port).selection(), phone, "the latest one only");
 
-    let cleared = clear(port);
+    let cleared = clear(port, &phone);
     assert_eq!(cleared.status, 200);
     assert_eq!(cleared.selection(), Value::Null);
     assert_eq!(read(port).selection(), Value::Null);
-    assert_eq!(clear(port).status, 200, "clearing nothing is no error");
+    assert_eq!(
+        clear(port, &phone).status,
+        200,
+        "clearing nothing is no error"
+    );
+}
+
+#[test]
+fn a_clear_takes_away_only_the_selection_of_the_board_that_sends_it() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    put(port, &day_link());
+
+    for (what, product, board) in [
+        ("another board of the product", "almanac", "other"),
+        (
+            "a board of the same name in another product",
+            "acme",
+            "demo",
+        ),
+    ] {
+        let answer = clear_as(port, product, board);
+        assert_eq!(answer.status, 200, "{what}");
+        assert_eq!(
+            answer.selection(),
+            day_link(),
+            "{what}: the answer says what is still held"
+        );
+        assert_eq!(read(port).selection(), day_link(), "{what}");
+    }
+
+    let cleared = clear_as(port, "almanac", "demo");
+    assert_eq!(cleared.selection(), Value::Null, "the board that made it");
+    assert_eq!(read(port).selection(), Value::Null);
+}
+
+#[test]
+fn a_board_that_closes_leaves_the_selection_that_another_board_made_after_its_own() {
+    let tree = almanac();
+    let server = start(&tree);
+    let port = server.port();
+    let month = fourth_link();
+    let mut day = fourth_link();
+    day["board"] = json!("day");
+
+    put(port, &month);
+    put(port, &day);
+    assert_eq!(read(port).selection(), day, "the latest click wins");
+
+    clear(port, &month);
+    assert_eq!(
+        read(port).selection(),
+        day,
+        "the month board closed, and the day board's selection stays"
+    );
+    clear(port, &day);
+    assert_eq!(read(port).selection(), Value::Null);
+}
+
+#[test]
+fn a_clear_that_names_no_board_is_refused_and_the_selection_held_stays() {
+    let tree = tree();
+    let server = start(&tree);
+    let port = server.port();
+    put(port, &day_link());
+    let sentence = "a clear names the board that made the selection, \
+                    as /__selection?product=<name>&board=<name>";
+    for (what, address, error) in [
+        ("no query", "/__selection", sentence),
+        ("an empty query", "/__selection?", sentence),
+        ("no board", "/__selection?product=almanac", sentence),
+        ("no product", "/__selection?board=demo", sentence),
+        (
+            "a key that is none of them",
+            "/__selection?product=almanac&board=demo&flow=running",
+            sentence,
+        ),
+        (
+            "a key twice",
+            "/__selection?product=almanac&board=demo&board=demo",
+            sentence,
+        ),
+        (
+            "a key with no value sign",
+            "/__selection?product=almanac&board",
+            sentence,
+        ),
+        (
+            "a product that is no name",
+            "/__selection?product=..&board=demo",
+            "the product is not a name that this design uses",
+        ),
+        (
+            "a board that is no name",
+            "/__selection?product=almanac&board=A%20B",
+            "the board is not a name that this design uses",
+        ),
+    ] {
+        let answer = send_to(port, "DELETE", address, &page(port), None);
+        assert_eq!(answer.status, 400, "{what}");
+        assert_eq!(answer.error(), error, "{what}");
+        assert_eq!(read(port).selection(), day_link(), "{what}");
+    }
 }
 
 #[test]
@@ -176,7 +300,7 @@ fn a_selection_is_never_written_to_the_design_folder() {
     put(port, &day_link());
     read(port);
     assert_eq!(snapshot(tree.base()), before, "after a write and a read");
-    clear(port);
+    clear(port, &day_link());
     assert_eq!(snapshot(tree.base()), before, "after a clear");
 }
 
@@ -817,7 +941,7 @@ fn nothing_selected_is_one_plain_line_and_a_clear_makes_it_so_again() {
             .out
             .contains("selected element")
     );
-    clear(port);
+    clear(port, &fourth_link());
     let again = design(&["selection", &root(&tree), &port.to_string()]);
     assert_eq!((again.code, again.out.as_str()), (0, line.as_str()));
 }
