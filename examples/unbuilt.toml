@@ -1,4 +1,4 @@
-unbuilt = "0.5.0"
+unbuilt = "0.5.1"
 forbid = ["almanac/app", "../app"]
 
 [product.almanac]

@@ -32,7 +32,7 @@ The server holds one selection for every board that is open, so a `DELETE` says 
 Every answer, to a read and to a write, is JSON of one shape:
 
 ```json
-{"unbuilt":"0.5.0","folder":"/work/design","selection":{"product":"almanac","board":"month","flow":"month-notes","screen":"month-notes.html","width":1280,"theme":"dark","target":"a.al-day__action","target_text":"Write","target_nth":4,"target_of":10}}
+{"unbuilt":"0.5.1","folder":"/work/design","selection":{"product":"almanac","board":"month","flow":"month-notes","screen":"month-notes.html","width":1280,"theme":"dark","target":"a.al-day__action","target_text":"Write","target_nth":4,"target_of":10}}
 ```
 
 `unbuilt` is the release of the server, `folder` is the real path of the folder it serves, and `selection` is `null` when nothing is selected. Only `unbuilt serve` answers like this, so a client that finds the key `unbuilt` knows what it talks to, and a client that compares `folder` with its own folder knows it is not reading the selection of another project. `unbuilt selection` does both.
