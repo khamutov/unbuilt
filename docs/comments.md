@@ -91,9 +91,9 @@ A text is trimmed before it is checked. A resolve of a resolved comment, and a r
 
 ## The endpoint
 
-Only `unbuilt serve` has the endpoint. It listens on 127.0.0.1 and serves the design folder as static files. It answers every request with `Cache-Control: no-store`, so a reload shows what is on disk.
+Only `unbuilt serve` has the endpoint. It listens on 127.0.0.1 by default and serves the design folder as static files. It answers every request with `Cache-Control: no-store`, so a reload shows what is on disk.
 
-`unbuilt serve DIR [PORT] [--no-reload]` exits with 2 when `DIR` is not a folder, and with 1 when it cannot listen on the port, as when another program holds it. Otherwise it serves until you stop it. With `--no-reload` it serves each file as it is, as [live updates](#live-updates) says.
+`unbuilt serve DIR [PORT] [--bind ADDR] [--no-reload]` exits with 2 when `DIR` is not a folder or `ADDR` is not an IP address or `localhost`, and with 1 when it cannot listen on the address and port, as when another program holds it. Otherwise it serves until you stop it. `--bind ADDR` listens on another IP address, such as `0.0.0.0` or `::1`. When `ADDR` is not a loopback address, the server relaxes its `Host` and `Origin` checks so pages opened by another host name or LAN IP can read files, save comments, select elements and follow live updates. `Content-Type`, `X-Design-Comments`, `Content-Length` and body checks still apply. With `--no-reload` it serves each file as it is, as [live updates](#live-updates) says.
 
 ### Reading
 
@@ -117,8 +117,8 @@ POST /__comments/<product>/<board>
 
 | Header | Value |
 |---|---|
-| `Host` | `127.0.0.1:<port>` or `localhost:<port>`. A browser sends it. |
-| `Origin` | `http://127.0.0.1:<port>` or `http://localhost:<port>`. A browser sends it with a `POST`. |
+| `Host` | The bound loopback address and port (by default `127.0.0.1:<port>`) or `localhost:<port>`, when bound to loopback. Any `Host` is accepted when bound to a non-loopback address. A browser sends it. |
+| `Origin` | `http://` with the bound loopback address and port or `http://localhost:<port>`, when bound to loopback. Any or no `Origin` is accepted when bound to a non-loopback address. A browser sends it with a `POST`. |
 | `Content-Type` | `application/json`, with or without a charset. |
 | `X-Design-Comments` | `1` |
 | `Content-Length` | The size of the body, at most 16384. A browser sends it. |
@@ -166,7 +166,7 @@ A file that was added, changed or removed is a changed path. One event holds eve
 - A symlink to a file is watched as that file. A symlink to a folder is not entered.
 - A walk records at most 5,000 files, in path order, files before folders. `unbuilt serve` says so on its error output when the folder has more, and a change to a file past the limit is not announced.
 
-**Who may listen.** The stream has the refusals of every other address: a `Host` that is not this server is 403, and a method other than `GET` or `HEAD` is 405. A request that names another site in `Origin` is 403 too, with the sentence that a write gets, since a page of another site can ask for a stream and cannot read it, but would hold a place. A page of this server sends no `Origin` or its own. A server holds at most 16 streams at once, and a client past that gets 503 with `{"error":"this server has as many pages listening for changes as it allows"}`. A stream is also a connection, so it counts in the server's limit of 64, and 48 are left for files. When a client closes its end, the server notices within a second and frees the place. When the server stops, it ends every stream.
+**Who may listen.** The stream has the refusals of every other address: on a loopback address, a `Host` that is not this server is 403, and a request that names another site in `Origin` is 403 too, with the sentence that a write gets, since a page of another site can ask for a stream and cannot read it, but would hold a place. A page of this server sends no `Origin` or its own. When bound to a non-loopback address, `Host` and `Origin` are not checked. A method other than `GET` or `HEAD` is always 405. A server holds at most 16 streams at once, and a client past that gets 503 with `{"error":"this server has as many pages listening for changes as it allows"}`. A stream is also a connection, so it counts in the server's limit of 64, and 48 are left for files. When a client closes its end, the server notices within a second and frees the place. When the server stops, it ends every stream.
 
 **The script.** The server adds one `<script data-since="...">` to each HTML page it sends, before the last `</body>`, or at the end of a page that has none, with the id of the last event before it read the page. The file on disk never holds it, `unbuilt check` never sees it, and `Content-Length` counts it. A file that is not HTML, and every answer that is not a page, is sent as it is. The script is [`assets/reload.js`](../assets/reload.js). It opens the stream with the last id that the page knows, so a change made while the page loads reaches it too, and, for each event, dispatches a cancelable `unbuilt:change` event on `window`, whose `detail` is `{ paths, stale }`. If no listener calls `preventDefault()`, the page reloads when one of the paths is its own file or any file that is not a page, a `.json`, `.jsonl`, `.md`, `.toml` or `.txt` file, since a stylesheet or a font may style it. `board.js` listens and cancels the event when it has drawn the change itself, as [a board](boards.md#when-a-file-changes) does.
 
@@ -180,9 +180,9 @@ An error answers `{"error":"<a sentence>"}`. The sentence never quotes a header 
 
 | Status | When | `error` |
 |---|---|---|
-| 403 | `Host` is not this server, on any request. | `this server answers only to 127.0.0.1 and localhost, on its own port` |
+| 403 | `Host` is not this server, on any request when bound to loopback. | `this server answers only to 127.0.0.1 and localhost, on its own port` (with the bound loopback IP) |
 | 405 | A method other than `GET` or `HEAD` on `/__comments/`, on `/__changes` or on a static file, or other than `POST` on `/__comments/<product>/<board>`. `OPTIONS` is one of them. An `Allow` header names the methods that work. | `this method is not allowed here` |
-| 403 | `Origin` is missing or is not this server. | `this endpoint answers only the design's own page` |
+| 403 | `Origin` is missing or is not this server, when bound to loopback. | `this endpoint answers only the design's own page` |
 | 415 | `Content-Type` is not `application/json`. | `the content type must be application/json` |
 | 403 | `X-Design-Comments: 1` is missing. | `the header X-Design-Comments: 1 is missing` |
 | 411 | The body is chunked, or there is no `Content-Length`. | `send a Content-Length and not a chunked body` |

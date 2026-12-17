@@ -1082,6 +1082,30 @@
     commentsList.querySelector(".board-form__text, .board-form__confirm .board-form__save")?.focus();
   };
 
+  async function copyText(value) {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return;
+    }
+    const field = document.createElement("textarea");
+    field.value = value;
+    field.readOnly = true;
+    field.style.position = "fixed";
+    field.style.top = "0";
+    field.style.left = "0";
+    field.style.opacity = "0";
+    document.body.append(field);
+    let ok = false;
+    try {
+      field.focus({ preventScroll: true });
+      field.select();
+      ok = document.execCommand("copy");
+    } finally {
+      field.remove();
+    }
+    if (!ok) throw new Error("copy failed");
+  }
+
   // One entry. A closed entry is its number, where it is and the first lines of the text. The open one has all of it, the replies and the actions.
   function entry(c) {
     const spot = review.spots.get(c.id);
@@ -1127,7 +1151,7 @@
     }
     const copy = control("board-comment__action ub-text-label-s", "Copy link", async () => {
       try {
-        await navigator.clipboard.writeText(`${location.origin}${location.pathname}#comment-${c.id}`);
+        await copyText(`${location.origin}${location.pathname}#comment-${c.id}`);
         copy.textContent = "Copied";
       } catch {
         copy.textContent = "Not copied";

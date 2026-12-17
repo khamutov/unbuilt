@@ -25,8 +25,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::ffi::OsString;
 use std::io::Write;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
+const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 /// The port that `serve` listens on and `selection` asks, when none is given.
 const DEFAULT_PORT: u16 = 8765;
 /// The lines of an element's markup that `selection` prints before it cuts the rest.
@@ -105,7 +107,7 @@ enum Command {
         /// The design folder, which holds unbuilt.toml.
         dir: PathBuf,
     },
-    /// Serve the design folder as static files on 127.0.0.1, with the endpoint that saves comments.
+    /// Serve the design folder as static files, with the endpoint that saves comments.
     /// A page that is open shows a change to the folder.
     Serve {
         /// The design folder.
@@ -113,6 +115,10 @@ enum Command {
         /// The port to listen on.
         #[arg(default_value_t = DEFAULT_PORT)]
         port: u16,
+        /// The address to listen on. Non-loopback addresses (such as 0.0.0.0) relax Host and
+        /// Origin checks.
+        #[arg(long, value_name = "ADDR", default_value_t = DEFAULT_BIND, value_parser = bind_addr)]
+        bind: IpAddr,
         /// Serve each file as it is on disk. Open pages do not follow changes to the folder.
         #[arg(long)]
         no_reload: bool,
@@ -243,8 +249,9 @@ where
         Command::Serve {
             dir,
             port,
+            bind,
             no_reload,
-        } => serve(&dir, port, !no_reload, out, err),
+        } => serve(&dir, bind, port, !no_reload, out, err),
         Command::Comments { command } => comments(command, out, err),
         Command::Selection { dir, port, json } => selected(&dir, port, json, out, err),
         Command::Guide => {
@@ -252,6 +259,15 @@ where
             0
         }
     }
+}
+
+fn bind_addr(text: &str) -> Result<IpAddr, String> {
+    if text.eq_ignore_ascii_case("localhost") {
+        return Ok(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    }
+    text.parse::<IpAddr>().map_err(|_| {
+        format!("{text} is not an IP address or localhost, such as 127.0.0.1, 0.0.0.0 or ::1")
+    })
 }
 
 fn product(text: &str) -> Result<ProductName, String> {
@@ -514,13 +530,20 @@ fn check_pages(dir: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
 
 /// Prints the address when the server is ready, then serves until the process is stopped. Exits 2
 /// when the folder is not one, and 1 when the port cannot be listened on.
-fn serve(dir: &Path, port: u16, reload: bool, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+fn serve(
+    dir: &Path,
+    bind: IpAddr,
+    port: u16,
+    reload: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
     let Ok(design) = Design::open(dir) else {
         writeln!(err, "error: {} is not a folder", dir.display()).ok();
         return 2;
     };
     let too_big = reload && crate::watch::scan(design.root(), crate::watch::MAX_FILES).truncated;
-    match Server::bind(design, port) {
+    match Server::bind_addr(design, bind, port) {
         Ok(server) => {
             if too_big {
                 writeln!(
@@ -541,8 +564,9 @@ fn serve(dir: &Path, port: u16, reload: bool, out: &mut dyn Write, err: &mut dyn
         Err(error) => {
             writeln!(
                 err,
-                "error: could not serve {} on 127.0.0.1:{port} ({error})",
-                dir.display()
+                "error: could not serve {} on {} ({error})",
+                dir.display(),
+                SocketAddr::from((bind, port))
             )
             .ok();
             1
