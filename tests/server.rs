@@ -5,7 +5,7 @@ mod common;
 use common::{OPEN, RESOLVED, Tree, snapshot, tree};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 use unbuilt::live::MAX_STREAMS;
 use unbuilt::paths::Design;
@@ -1666,4 +1666,177 @@ fn with_reload_off_there_is_no_stream_and_no_script() {
     }
     assert_eq!(get(port, "/almanac/index.html").text(), "<p>index</p>");
     assert_eq!(get(port, "/almanac/boards/demo.html").text(), common::BOARD);
+}
+
+#[test]
+fn a_server_bound_to_0_0_0_0_accepts_any_host_and_origin_while_keeping_write_guards() {
+    let tree = tree();
+    let server = Server::bind_addr(
+        Design::open(&tree.path()).unwrap(),
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        0,
+    )
+    .unwrap();
+    let local = server.local_addr().unwrap();
+    assert_eq!(local.ip(), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    assert_ne!(local.port(), 0);
+    assert_eq!(
+        server.address(),
+        format!("http://0.0.0.0:{}/almanac/", local.port())
+    );
+
+    let running = server.spawn();
+    let port = running.port();
+    let lan_host = format!("192.168.1.106:{port}");
+    let lan_origin = format!("http://192.168.1.106:{port}");
+
+    let page = call(port, "GET", "/almanac/index.html")
+        .with("Host", &lan_host)
+        .send();
+    assert_eq!(page.status, 200);
+    assert!(page.text().contains("<p>index</p>"));
+    let caps = call(port, "GET", "/__comments/")
+        .with("Host", &lan_host)
+        .send();
+    assert_eq!(caps.status, 200);
+    assert_eq!(caps.json()["save"], true);
+
+    let with_origin = post(port, PATH, &add_body())
+        .with("Host", &lan_host)
+        .with("Origin", &lan_origin)
+        .send();
+    assert_eq!(with_origin.status, 200, "{}", with_origin.text());
+    assert_eq!(with_origin.comments().len(), 3);
+
+    let without_origin = post(port, PATH, &add_body())
+        .with("Host", &lan_host)
+        .without("Origin")
+        .send();
+    assert_eq!(without_origin.status, 200, "{}", without_origin.text());
+    assert_eq!(without_origin.comments().len(), 4);
+
+    let bad_type = post(port, PATH, &add_body())
+        .with("Host", &lan_host)
+        .with("Origin", &lan_origin)
+        .with("Content-Type", "text/plain")
+        .send();
+    assert_eq!(bad_type.status, 415);
+    let no_proof = post(port, PATH, &add_body())
+        .with("Host", &lan_host)
+        .with("Origin", &lan_origin)
+        .without("X-Design-Comments")
+        .send();
+    assert_eq!(no_proof.status, 403);
+
+    let selection = json!({
+        "product": "almanac",
+        "board": "demo",
+        "flow": "running",
+        "screen": "demo-running.html",
+        "width": 1280,
+        "theme": "dark",
+        "target": "a.al-pool__link",
+        "target_text": "Edit",
+        "target_nth": 1,
+        "target_of": 2
+    });
+    let put_sel = call(port, "PUT", "/__selection")
+        .with("Host", &lan_host)
+        .with("Origin", &lan_origin)
+        .header("Content-Type", "application/json")
+        .header("X-Design-Selection", "1")
+        .body(selection.to_string().as_bytes())
+        .send();
+    assert_eq!(put_sel.status, 200, "{}", put_sel.text());
+    assert_eq!(put_sel.json()["selection"]["target"], "a.al-pool__link");
+
+    let get_sel = call(port, "GET", "/__selection")
+        .with("Host", &lan_host)
+        .header("Origin", "http://other.lan:8080")
+        .send();
+    assert_eq!(get_sel.status, 200, "{}", get_sel.text());
+    assert_eq!(get_sel.json()["selection"]["target"], "a.al-pool__link");
+
+    let del_sel = call(port, "DELETE", "/__selection?product=almanac&board=demo")
+        .with("Host", &lan_host)
+        .header("X-Design-Selection", "1")
+        .send();
+    assert_eq!(del_sel.status, 200, "{}", del_sel.text());
+    assert!(del_sel.json()["selection"].is_null());
+
+    let sel_no_proof = call(port, "PUT", "/__selection")
+        .with("Host", &lan_host)
+        .header("Content-Type", "application/json")
+        .body(selection.to_string().as_bytes())
+        .send();
+    assert_eq!(sel_no_proof.status, 403);
+    let sel_bad_type = call(port, "PUT", "/__selection")
+        .with("Host", &lan_host)
+        .header("Content-Type", "text/plain")
+        .header("X-Design-Selection", "1")
+        .body(selection.to_string().as_bytes())
+        .send();
+    assert_eq!(sel_bad_type.status, 415);
+
+    let mut stream_with_origin = try_events(
+        call(port, "GET", "/__changes")
+            .with("Host", &lan_host)
+            .header("Origin", &lan_origin),
+    )
+    .expect("stream should open for non-loopback server with arbitrary Origin");
+    let mut stream_without_origin =
+        try_events(call(port, "GET", "/__changes").with("Host", &lan_host))
+            .expect("stream should open for non-loopback server without Origin");
+
+    let started = Instant::now();
+    drop(running);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "stopping took {:?}",
+        started.elapsed()
+    );
+    assert!(stream_with_origin.closes_within(LONG));
+    assert!(stream_without_origin.closes_within(LONG));
+}
+
+#[test]
+fn default_loopback_bind_remains_strict_for_lan_host_and_origin() {
+    let tree = tree();
+    let server = start_live(&tree);
+    let port = server.port();
+    let lan_host = format!("192.168.1.106:{port}");
+    let lan_origin = format!("http://192.168.1.106:{port}");
+
+    assert_eq!(
+        call(port, "GET", "/almanac/index.html")
+            .with("Host", &lan_host)
+            .send()
+            .status,
+        403
+    );
+    assert_eq!(
+        post(port, PATH, &add_body())
+            .with("Origin", &lan_origin)
+            .send()
+            .status,
+        403
+    );
+    assert_eq!(
+        post(port, PATH, &add_body())
+            .without("Origin")
+            .send()
+            .status,
+        403
+    );
+    assert_eq!(
+        try_events(
+            call(port, "GET", "/__changes")
+                .with("Host", &lan_host)
+                .header("Origin", &lan_origin),
+        )
+        .err()
+        .unwrap()
+        .status,
+        403
+    );
 }

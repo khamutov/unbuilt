@@ -3,11 +3,12 @@
 //! not to, a stream that announces a change to the folder and a script in each HTML page that
 //! listens to it.
 //!
-//! It listens on 127.0.0.1 and nowhere else, and it takes no address to listen on. A web page on
-//! any site can send a request to 127.0.0.1, so every request has to prove it comes from the
-//! design's own page: its `Host` names this server, and a write also carries an `Origin` that is
-//! this server, a JSON content type when it has a body, and a header that no other site can send
-//! without a preflight, which this server never answers.
+//! By default it listens on 127.0.0.1. A web page on any site can send a request to a loopback
+//! address, so when bound to loopback every request has to prove it comes from the design's own
+//! page: its `Host` names this server, and a write also carries an `Origin` that is this server, a
+//! JSON content type when it has a body, and a header that no other site can send without a
+//! preflight, which this server never answers. When bound to a non-loopback address, `Host` and
+//! `Origin` checks are relaxed while content-type, custom header, and body checks remain enforced.
 
 use crate::comments::{
     Comment, MAX_COMMENTS, MAX_MATCHES, MAX_REPLIES, MAX_TARGET, MAX_TARGET_TEXT, MAX_TEXT,
@@ -25,7 +26,7 @@ use crate::store::{self, StoreError};
 use crate::watch::Watcher;
 use serde::Serialize;
 use std::io::{self, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -43,9 +44,85 @@ const DRAIN: u64 = 64 * 1024;
 /// 204 for it and not 404, so that no page of the design logs an error for a file it never named.
 const FAVICON: &str = "/favicon.ico";
 
+enum Access {
+    Loopback { ip: IpAddr, port: u16 },
+    Any,
+}
+
+impl Access {
+    fn from_addr(addr: SocketAddr) -> Access {
+        if addr.ip().is_loopback() {
+            Access::Loopback {
+                ip: addr.ip(),
+                port: addr.port(),
+            }
+        } else {
+            Access::Any
+        }
+    }
+
+    fn check_host(&self, request: &Request) -> Result<(), Response> {
+        match *self {
+            Access::Any => Ok(()),
+            Access::Loopback { ip, port } => {
+                let allowed = request.header("host").is_some_and(|host| {
+                    let host = host.to_ascii_lowercase();
+                    host == host_port(ip, port) || host == format!("localhost:{port}")
+                });
+                if allowed {
+                    Ok(())
+                } else {
+                    Err(Response::error(
+                        403,
+                        &format!("this server answers only to {ip} and localhost, on its own port"),
+                    ))
+                }
+            }
+        }
+    }
+
+    fn check_origin(&self, request: &Request, required: bool) -> Result<(), Response> {
+        let allowed = match *self {
+            Access::Any => true,
+            Access::Loopback { ip, port } => match request.header("origin") {
+                None => !required,
+                Some(origin) => {
+                    let origin = origin.to_ascii_lowercase();
+                    origin == format!("http://{}", host_port(ip, port))
+                        || origin == format!("http://localhost:{port}")
+                }
+            },
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(Response::error(
+                403,
+                "this endpoint answers only the design's own page",
+            ))
+        }
+    }
+}
+
+fn host_port(ip: IpAddr, port: u16) -> String {
+    match ip {
+        IpAddr::V4(v4) => format!("{v4}:{port}"),
+        IpAddr::V6(v6) => format!("[{v6}]:{port}"),
+    }
+}
+
+fn wake_addr(addr: SocketAddr) -> SocketAddr {
+    let ip = match addr.ip() {
+        IpAddr::V4(v4) if v4.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(v6) if v6.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip => ip,
+    };
+    SocketAddr::new(ip, addr.port())
+}
+
 struct State {
     design: Design,
-    port: u16,
+    access: Access,
     /// Who listens for changes. A server with none has no stream and adds no script to a page.
     live: Option<Arc<Hub>>,
     /// The element the reviewer has selected, the latest only. It lives in this process: a
@@ -62,7 +139,7 @@ impl State {
 pub struct Server {
     listener: TcpListener,
     design: Design,
-    port: u16,
+    addr: SocketAddr,
     reload: bool,
 }
 
@@ -70,12 +147,18 @@ impl Server {
     /// Binds 127.0.0.1 at `port`, or at a free one for 0. The server shows a change to the folder
     /// in the pages that are open, until [`Server::reload`] turns that off.
     pub fn bind(design: Design, port: u16) -> io::Result<Server> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-        let port = listener.local_addr()?.port();
+        Server::bind_addr(design, IpAddr::V4(Ipv4Addr::LOCALHOST), port)
+    }
+
+    /// Binds `ip` at `port`, or at a free one for 0. The server shows a change to the folder in
+    /// the pages that are open, until [`Server::reload`] turns that off.
+    pub fn bind_addr(design: Design, ip: IpAddr, port: u16) -> io::Result<Server> {
+        let listener = TcpListener::bind((ip, port))?;
+        let addr = listener.local_addr()?;
         Ok(Server {
             listener,
             design,
-            port,
+            addr,
             reload: true,
         })
     }
@@ -88,10 +171,10 @@ impl Server {
     }
 
     pub fn port(&self) -> u16 {
-        self.port
+        self.addr.port()
     }
 
-    pub fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.listener.local_addr()
     }
 
@@ -103,7 +186,7 @@ impl Server {
             .map(|hub| Watcher::start(self.design.root(), move |paths| hub.publish(paths)));
         let state = Arc::new(State {
             design: self.design.clone(),
-            port: self.port,
+            access: Access::from_addr(self.addr),
             live,
             selected: Mutex::new(None),
         });
@@ -120,9 +203,10 @@ impl Server {
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .filter(|name| !name.starts_with('.'))
             .min();
+        let host = host_port(self.addr.ip(), self.addr.port());
         match product {
-            Some(product) => format!("http://127.0.0.1:{}/{product}/", self.port()),
-            None => format!("http://127.0.0.1:{}/", self.port()),
+            Some(product) => format!("http://{host}/{product}/"),
+            None => format!("http://{host}/"),
         }
     }
 
@@ -136,12 +220,12 @@ impl Server {
     pub fn spawn(self) -> Running {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        let port = self.port();
+        let wake = wake_addr(self.addr);
         let (state, watcher) = self.start();
         let live = state.live.clone();
         let thread = thread::spawn(move || accept_loop(&self.listener, &state, &flag));
         Running {
-            port,
+            wake,
             stop,
             thread: Some(thread),
             live,
@@ -151,7 +235,7 @@ impl Server {
 }
 
 pub struct Running {
-    port: u16,
+    wake: SocketAddr,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     live: Option<Arc<Hub>>,
@@ -160,7 +244,7 @@ pub struct Running {
 
 impl Running {
     pub fn port(&self) -> u16 {
-        self.port
+        self.wake.port()
     }
 }
 
@@ -168,7 +252,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // A connection wakes the accept loop, which then sees the flag.
-        TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).ok();
+        TcpStream::connect(self.wake).ok();
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
@@ -257,11 +341,8 @@ enum Answer {
 }
 
 fn route(state: &State, request: &Request, body: &mut ReadBody) -> Answer {
-    if !host_is_ours(state, request) {
-        return Answer::Reply(Response::error(
-            403,
-            "this server answers only to 127.0.0.1 and localhost, on its own port",
-        ));
+    if let Err(refused) = state.access.check_host(request) {
+        return Answer::Reply(refused);
     }
     let path = request.target.split('?').next().unwrap_or_default();
     if path == selection::PATH {
@@ -302,11 +383,8 @@ fn route(state: &State, request: &Request, body: &mut ReadBody) -> Answer {
 /// browser sends as `Last-Event-ID` when it asks again, or else `since` in the address, which the
 /// page's script puts there from the page.
 fn changes(state: &State, hub: &Arc<Hub>, request: &Request) -> Answer {
-    if request.header("origin").is_some() && !origin_is_ours(state, request) {
-        return Answer::Reply(Response::error(
-            403,
-            "this endpoint answers only the design's own page",
-        ));
+    if let Err(refused) = state.access.check_origin(request, false) {
+        return Answer::Reply(refused);
     }
     let since = request.header("last-event-id").or_else(|| {
         let (_, query) = request.target.split_once('?')?;
@@ -324,22 +402,6 @@ fn changes(state: &State, hub: &Arc<Hub>, request: &Request) -> Answer {
         },
         "HEAD" => Response::bytes(200, "text/event-stream", Vec::new()),
         _ => Response::not_allowed("GET, HEAD"),
-    })
-}
-
-fn host_is_ours(state: &State, request: &Request) -> bool {
-    let port = state.port;
-    request.header("host").is_some_and(|host| {
-        let host = host.to_ascii_lowercase();
-        host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
-    })
-}
-
-fn origin_is_ours(state: &State, request: &Request) -> bool {
-    let port = state.port;
-    request.header("origin").is_some_and(|origin| {
-        let origin = origin.to_ascii_lowercase();
-        origin == format!("http://127.0.0.1:{port}") || origin == format!("http://localhost:{port}")
     })
 }
 
@@ -386,12 +448,7 @@ struct Saved<'a> {
 /// dearest. `proof` is the header that only the design's own page sends. A write with a body is
 /// JSON and says its length, which is the answer, and one with no body has the length 0.
 fn guard(state: &State, request: &Request, proof: &str, has_body: bool) -> Result<usize, Response> {
-    if !origin_is_ours(state, request) {
-        return Err(Response::error(
-            403,
-            "this endpoint answers only the design's own page",
-        ));
-    }
+    state.access.check_origin(request, true)?;
     if has_body {
         let json = request.header("content-type").is_some_and(|value| {
             let kind = value.split(';').next().unwrap_or_default().trim();
@@ -505,8 +562,8 @@ fn write(state: &State, request: &Request, rest: &str, body: &mut ReadBody) -> R
 fn selected(state: &State, request: &Request, body: &mut ReadBody) -> Response {
     match request.method.as_str() {
         "GET" | "HEAD" => {
-            if request.header("origin").is_some() && !origin_is_ours(state, request) {
-                return Response::error(403, "this endpoint answers only the design's own page");
+            if let Err(refused) = state.access.check_origin(request, false) {
+                return refused;
             }
         }
         "PUT" => {
@@ -555,4 +612,110 @@ fn selected(state: &State, request: &Request, body: &mut ReadBody) -> Response {
             selection: held.as_ref(),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Access, host_port, wake_addr};
+    use crate::http::{Request, read_head};
+    use std::io::Cursor;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    use std::time::{Duration, Instant};
+
+    fn req(headers: &[(&str, &str)]) -> Request {
+        let mut raw = String::from("GET / HTTP/1.1\r\n");
+        for (name, value) in headers {
+            raw.push_str(&format!("{name}: {value}\r\n"));
+        }
+        raw.push_str("\r\n");
+        match read_head(
+            &mut Cursor::new(raw.into_bytes()),
+            Instant::now() + Duration::from_secs(5),
+        ) {
+            Ok(request) => request,
+            Err(_) => panic!("valid HTTP request head"),
+        }
+    }
+
+    #[test]
+    fn access_loopback_brackets_ipv6_and_matches_localhost() {
+        let access = Access::from_addr(SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 8765));
+        assert!(access.check_host(&req(&[("host", "[::1]:8765")])).is_ok());
+        assert!(
+            access
+                .check_host(&req(&[("host", "LocalHost:8765")]))
+                .is_ok()
+        );
+        assert!(access.check_host(&req(&[("host", "::1:8765")])).is_err());
+        assert!(
+            access
+                .check_host(&req(&[("host", "127.0.0.1:8765")]))
+                .is_err()
+        );
+
+        assert!(
+            access
+                .check_origin(&req(&[("origin", "http://[::1]:8765")]), true)
+                .is_ok()
+        );
+        assert!(
+            access
+                .check_origin(&req(&[("origin", "http://LOCALHOST:8765")]), true)
+                .is_ok()
+        );
+        assert!(access.check_origin(&req(&[]), true).is_err());
+        assert!(access.check_origin(&req(&[]), false).is_ok());
+        assert!(
+            access
+                .check_origin(&req(&[("origin", "http://192.168.1.106:8765")]), false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn access_any_allows_non_loopback_and_host_port_formats_both_families() {
+        let v4_any = Access::from_addr(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8765));
+        let v6_any = Access::from_addr(SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 8765));
+        let lan = Access::from_addr(SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(192, 168, 1, 106)),
+            8765,
+        ));
+        for access in [v4_any, v6_any, lan] {
+            assert!(
+                access
+                    .check_host(&req(&[("host", "192.168.1.106:8765")]))
+                    .is_ok()
+            );
+            assert!(access.check_host(&req(&[])).is_ok());
+            assert!(
+                access
+                    .check_origin(&req(&[("origin", "http://other.example")]), true)
+                    .is_ok()
+            );
+            assert!(access.check_origin(&req(&[]), true).is_ok());
+        }
+        assert_eq!(
+            host_port(IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0)), 8765),
+            "0.0.0.0:8765"
+        );
+        assert_eq!(
+            host_port(IpAddr::V6(Ipv6Addr::LOCALHOST), 8765),
+            "[::1]:8765"
+        );
+        assert_eq!(
+            wake_addr(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9000)),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9000)
+        );
+        assert_eq!(
+            wake_addr(SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 9000)),
+            SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 9000)
+        );
+        assert_eq!(
+            wake_addr(SocketAddr::new(
+                IpAddr::V4(Ipv4Addr::new(192, 168, 1, 106)),
+                9000
+            )),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 106)), 9000)
+        );
+    }
 }
