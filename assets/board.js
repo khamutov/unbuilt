@@ -15,11 +15,11 @@
   const SLOP = 4; // pixels a press moves before it is a drag, so that a click with a shaky hand is still a click
   const AIR = 48; // pixels round what a fit shows
   const FLIGHT = 260; // milliseconds a fly takes
-  const OVERLAY = ".board-panel, .board-toolbar, .board-comments, .board-composer, .board-pin"; // they sit on the board and are not part of the surface
+  const OVERLAY = ".board-panel, .board-toolbar, .board-comments, .board-composer, .board-pin, .board-restore"; // they sit on the board and are not part of the surface
   const ROOM = 1100; // the narrowest board that has room for the list of screens and the list of comments side by side
   const TYPING = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="radio"], [type="checkbox"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="color"], [type="file"], [type="image"])';
   const HELP =
-    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], and the left and right arrow keys, step through the states in reading order, and the up and down arrow keys go to the state above or below. C adds comments to the screens, and Esc leaves that. A click on an element of a screen selects it for the coding agent, and Esc, or a click on the ground, clears it.";
+    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], and the left and right arrow keys, step through the states in reading order, and the up and down arrow keys go to the state above or below. C adds comments to the screens, and Esc leaves that. A click on an element of a screen selects it for the coding agent, and Esc, or a click on the ground, clears it. Ctrl+\\ or Cmd+\\ hides or shows the UI.";
 
   // The one state of the canvas. A point of the board's layout, in the world, is drawn at (x + wx * zoom, y + wy * zoom)
   // from the top left of the board's box. Everything that moves the view goes through setView or fly, and apply draws it. `fit` is
@@ -139,8 +139,10 @@
   }
 
   // The part of the board's box that the two lists leave free, and the flow whose rectangle is nearest its middle.
+  const uiHidden = () => document.body.dataset.ui === "hidden";
   function free() {
     const { width, height } = box();
+    if (uiHidden()) return { left: 0, width, height };
     const left = panel.dataset.open === "true" ? panel.offsetLeft + panel.offsetWidth : 0;
     const right = commentsPanel.dataset.open === "true" ? width - commentsPanel.offsetLeft : 0;
     return { left, width: width - left - right, height };
@@ -329,6 +331,38 @@
     commentButton,
     help,
   );
+  const restoreKey = make("kbd", "board-restore__key", "Ctrl+\\");
+  const restoreButton = button("board-restore ub-text-label-s", "", "Show the UI (Ctrl+\\)", () => setUiHidden(false));
+  restoreButton.hidden = true;
+  restoreButton.append(restoreKey, " to show UI");
+
+  function setUiHidden(hidden, shortcut = "Ctrl+\\") {
+    const hide = Boolean(hidden);
+    if (hide === uiHidden()) return;
+    const before = box();
+    if (hide) {
+      restoreKey.textContent = shortcut;
+      restoreButton.title = `Show the UI (${shortcut})`;
+      restoreButton.setAttribute("aria-label", `Show the UI (${shortcut})`);
+      setBoardsOpen(false);
+      setMode(false);
+      if (document.activeElement?.closest(`.site-header, ${OVERLAY}`)) document.activeElement.blur();
+    } else if (document.activeElement === restoreButton) {
+      restoreButton.blur();
+    }
+    if (hide) document.body.dataset.ui = "hidden";
+    else delete document.body.dataset.ui;
+    restoreButton.hidden = !hide;
+    const after = box();
+    const dy = before.top - after.top;
+    view.y += dy;
+    if (flight) {
+      flight.from.y += dy;
+      flight.to.y += dy;
+    }
+    if (press) press.vy += dy;
+    apply();
+  }
 
   // The zoom switch's option as a percent, from its radio's id, and a press on it zooms about the middle of the board.
   const level = (radio) => Number(radio.id.replace("zoom-", ""));
@@ -417,7 +451,14 @@
     "1": fitBoard,
     c: () => setMode(mode.drag !== "comment"),
     C: () => setMode(mode.drag !== "comment"),
-    Escape: () => (picker && !picker.menu.hidden ? setBoardsOpen(false, true) : composer ? closeComposer() : mode.drag === "comment" ? setMode(false) : chosen ? unchoose() : select(0)),
+    Escape: () => {
+      if (uiHidden()) return;
+      if (picker && !picker.menu.hidden) setBoardsOpen(false, true);
+      else if (composer) closeComposer();
+      else if (mode.drag === "comment") setMode(false);
+      else if (chosen) unchoose();
+      else select(0);
+    },
     "[": () => step(-1),
     "]": () => step(1),
     ArrowUp: () => stepLine(-1),
@@ -425,7 +466,19 @@
     ArrowDown: () => stepLine(1),
     ArrowRight: () => step(1),
   };
+  function uiToggleKey(e) {
+    if (e.altKey || e.ctrlKey === e.metaKey) return null;
+    if (e.key !== "\\" && (e.shiftKey || e.code !== "Backslash")) return null;
+    return e.metaKey ? "Cmd+\\" : "Ctrl+\\";
+  }
   addEventListener("keydown", (e) => {
+    const toggleKey = uiToggleKey(e);
+    if (toggleKey) {
+      if (owned(e)) return;
+      e.preventDefault();
+      if (!e.repeat) setUiHidden(!uiHidden(), toggleKey);
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey || owned(e)) return;
     if (e.key === " ") {
       space = true;
@@ -855,7 +908,7 @@
     chosenBox.style.height = `${rect.height}px`;
   }
   board.addEventListener("click", (e) => {
-    if (mode.drag !== "pan" || space || e.button !== 0 || !selectable() || e.target.closest(`${OVERLAY}, a, button`)) return;
+    if (uiHidden() || mode.drag !== "pan" || space || e.button !== 0 || !selectable() || e.target.closest(`${OVERLAY}, a, button`)) return;
     choose(overWhat(e));
   });
   // A frame that grows moves what is below it while the view stays, so no tick is coming to say that the box is somewhere else. A page
@@ -969,7 +1022,7 @@
 
   // The mode in which a plain click adds a comment. Space and the middle button still pan, and the wheel and the keys still zoom.
   function setMode(on) {
-    if (on && !review.save) return;
+    if (on && (!review.save || uiHidden())) return;
     mode.drag = on ? "comment" : "pan";
     board.dataset.mode = on ? "comment" : "";
     commentButton.setAttribute("aria-pressed", String(on));
@@ -1187,6 +1240,7 @@
   // A comment's entry opens, and the pin is marked. A click on an entry also flies to its pin, and the number is in the address.
   function select(id, go = false) {
     if (!id && !review.selected) return;
+    if (id && uiHidden()) setUiHidden(false);
     review.selected = id;
     review.form = null;
     try {
@@ -1516,7 +1570,7 @@
   // Start with the flow that the address names, fitted. With none, start at the top of the board as wide as the window
   // shows it, and no smaller than 50%, which keeps the first flow readable.
   board.prepend(panel); // before the canvas, so that Tab reaches the picker and the lists before the many stops inside the frames
-  board.append(bar);
+  board.append(bar, restoreButton);
   board.dataset.canvas = "";
   setOpen(box().width >= 720);
   const first = place();

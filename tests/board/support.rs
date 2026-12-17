@@ -561,7 +561,7 @@ impl<'b> Board<'b> {
     /// click selects nothing.
     pub fn ground(&mut self) -> Point {
         let found: Option<Rect> = self.eval(
-            "(() => { const b = document.querySelector('.board').getBoundingClientRect(); for (let y = b.bottom - 10; y > b.y + 60; y -= 20) for (let x = b.x + 300; x < b.right - 300; x += 20) { const el = document.elementFromPoint(x, y); if (el && el.closest('.board') && !el.closest('.board-flow, .board-panel, .board-toolbar, .board-comments, .board-composer, .board-pin')) return { x, y, width: 0, height: 0 }; } return null; })()",
+            "(() => { const b = document.querySelector('.board').getBoundingClientRect(); for (let y = b.bottom - 10; y > b.y + 60; y -= 20) for (let x = b.x + 300; x < b.right - 300; x += 20) { const el = document.elementFromPoint(x, y); if (el && el.closest('.board') && !el.closest('.board-flow, .board-panel, .board-toolbar, .board-comments, .board-composer, .board-pin, .board-restore')) return { x, y, width: 0, height: 0 }; } return null; })()",
         );
         found.expect("the board shows some ground").center()
     }
@@ -618,7 +618,7 @@ const READY: &str = "document.readyState === 'complete' && !!document.querySelec
 const LOADED: &str = "(() => { const b = document.querySelector('.board').getBoundingClientRect(); return [...document.querySelectorAll('.board-frame iframe')].filter((i) => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.right > b.x && r.x < b.right && r.bottom > b.y && r.y < b.bottom; }).every((i) => { const d = i.contentDocument; return d && d.readyState === 'complete' && d.location.href !== 'about:blank'; }); })()";
 
 /// The rectangle of the part of the board that the two lists leave free, as JavaScript.
-pub const FREE: &str = "(() => { const b = document.querySelector('.board').getBoundingClientRect(); const open = (s) => document.querySelector(s)?.getAttribute('aria-expanded') === 'true'; const left = open('.board-panel__toggle') ? document.querySelector('.board-panel').getBoundingClientRect().right : b.x; const right = open('.board-comments__toggle') ? document.querySelector('.board-comments').getBoundingClientRect().x : b.right; return { x: left, y: b.y, width: right - left, height: b.height }; })()";
+pub const FREE: &str = "(() => { const b = document.querySelector('.board').getBoundingClientRect(); if (document.body.dataset.ui === 'hidden') return { x: b.x, y: b.y, width: b.width, height: b.height }; const open = (s) => document.querySelector(s)?.getAttribute('aria-expanded') === 'true'; const left = open('.board-panel__toggle') ? document.querySelector('.board-panel').getBoundingClientRect().right : b.x; const right = open('.board-comments__toggle') ? document.querySelector('.board-comments').getBoundingClientRect().x : b.right; return { x: left, y: b.y, width: right - left, height: b.height }; })()";
 
 /// One frame of a fixture board: a name, the screen file it shows, and the window it stands for.
 pub struct Frame<'a> {

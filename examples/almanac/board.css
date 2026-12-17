@@ -1116,3 +1116,46 @@ html:has(#zoom-50:checked) .board {
   margin-top: 6px;
   color: var(--ub-faint);
 }
+
+body.board-page[data-ui="hidden"] .site-header,
+body.board-page[data-ui="hidden"] .board-panel,
+body.board-page[data-ui="hidden"] .board-toolbar,
+body.board-page[data-ui="hidden"] .board-comments,
+body.board-page[data-ui="hidden"] .board-composer,
+body.board-page[data-ui="hidden"] .board-pins {
+  display: none;
+}
+
+.board-restore {
+  position: absolute;
+  z-index: 1;
+  right: 16px;
+  bottom: 16px;
+  margin: 0;
+  padding: 4px 10px;
+  background: var(--ub-sheet);
+  border: 1px solid var(--ub-rule);
+  border-radius: var(--ub-radius);
+  box-shadow: var(--ub-shadow);
+  color: var(--ub-soft);
+  cursor: pointer;
+}
+
+.board-restore[hidden] {
+  display: none;
+}
+
+.board-restore:hover {
+  color: var(--ub-ink);
+  background: var(--ub-sunken);
+}
+
+.board-restore:focus-visible {
+  outline: 2px solid var(--ub-line);
+  outline-offset: -2px;
+}
+
+.board-restore__key {
+  font-family: var(--ub-mono);
+  font-size: inherit;
+}
