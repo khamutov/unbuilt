@@ -151,9 +151,12 @@ The grid lines of the ground belong to the surface. A cell is 24 layout pixels, 
 | `]` or `ArrowRight` | Flies to the state after, in reading order. |
 | `ArrowUp` or `ArrowDown` | Flies to the state above or below, in the next line up or down: the one in the same column, or the nearest if that line is shorter. Nothing happens beyond the first line or the last. In a tower, they step as `[` and `]` do. |
 | `C` | Turns comment mode on or off. See [review comments](comments.md#what-a-board-shows). |
+| `Ctrl+/` | Hides or shows the board's UI (the header, the lists, the toolbar and the pins), leaving the canvas whole in the window. |
 | `Esc` | Closes the list of boards if it is open. Otherwise it drops an open comment form. If there is none, it leaves comment mode. If comment mode is off, it clears the selected element. If there is none, it closes the open comment. |
 
-A press moves nothing until the pointer has moved 4 pixels, so a click is still a click. No key acts while Ctrl, Cmd or Alt is held, or while a text field has the focus. A key that the focused control acts on does what the browser does with it. Space presses a focused button, checks a focused radio button or check box, and starts no pan. An arrow key on a focused radio button or slider moves it.
+A press moves nothing until the pointer has moved 4 pixels, so a click is still a click. No key acts while Ctrl, Cmd or Alt is held, except `Ctrl+/`, or while a text field has the focus. A key that the focused control acts on does what the browser does with it. Space presses a focused button, checks a focused radio button or check box, and starts no pan. An arrow key on a focused radio button or slider moves it.
+
+While the UI is hidden, a small button at the bottom right shows `Ctrl+/` and brings the UI back when clicked. Panning, zooming, fitting and stepping through the states use the whole window, and the theme in force stays. Commenting and element selection pause until the UI returns, and an address ending in `#comment-<id>` brings the UI back.
 
 ### The height of a frame
 
