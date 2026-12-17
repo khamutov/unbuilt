@@ -64,7 +64,17 @@ fn assert_no_problems(board: &mut Board) {
     );
 }
 
-pub fn ctrl_slash_hides_and_restores_the_ui_and_the_hint_button_restores_it(browser: &Browser) {
+fn assert_restore_hint(board: &mut Board, shortcut: &str) {
+    let text: String = board.eval("document.querySelector('.board-restore').textContent");
+    assert_eq!(text, format!("{shortcut} to show UI"));
+    let title: String = board.eval("document.querySelector('.board-restore').title");
+    assert_eq!(title, format!("Show the UI ({shortcut})"));
+    let aria: String =
+        board.eval("document.querySelector('.board-restore').getAttribute('aria-label')");
+    assert_eq!(aria, format!("Show the UI ({shortcut})"));
+}
+
+pub fn backslash_hides_and_restores_the_ui_and_the_hint_button_restores_it(browser: &Browser) {
     let mut board = Board::open(browser, site_with_comment(), MONTH);
     board.wait(
         "the comment pin and open comments panel to show",
@@ -88,8 +98,8 @@ pub fn ctrl_slash_hides_and_restores_the_ui_and_the_hint_button_restores_it(brow
         "the board picker opens"
     );
 
-    board.press_with("/", Modifiers::CTRL);
-    assert!(ui_hidden(&mut board), "Ctrl+/ enters UI-less mode");
+    board.press_with("\\", Modifiers::CTRL);
+    assert!(ui_hidden(&mut board), "Ctrl+\\ enters UI-less mode");
     for chrome in [
         ".site-header",
         ".board-panel",
@@ -104,11 +114,7 @@ pub fn ctrl_slash_hides_and_restores_the_ui_and_the_hint_button_restores_it(brow
         );
     }
     assert!(rendered(&mut board, RESTORE), "restore hint is visible");
-    let hint_text: String = board.eval("document.querySelector('.board-restore').textContent");
-    assert!(
-        hint_text.contains("Ctrl+/"),
-        "restore hint mentions Ctrl+/: {hint_text:?}"
-    );
+    assert_restore_hint(&mut board, "Ctrl+\\");
     let board_rect = board.rect(".board");
     let hint_rect = board.rect(RESTORE);
     assert!(
@@ -117,8 +123,8 @@ pub fn ctrl_slash_hides_and_restores_the_ui_and_the_hint_button_restores_it(brow
         "restore hint sits 16px from bottom-right of board: {hint_rect:?} in {board_rect:?}"
     );
 
-    board.press_with("/", Modifiers::CTRL);
-    assert!(!ui_hidden(&mut board), "Ctrl+/ again restores the UI");
+    board.press_with("\\", Modifiers::CTRL);
+    assert!(!ui_hidden(&mut board), "Ctrl+\\ again restores the UI");
     assert!(
         board.eval::<bool>("document.body.dataset.ui === undefined"),
         "dataset.ui is removed on restore"
@@ -152,13 +158,28 @@ pub fn ctrl_slash_hides_and_restores_the_ui_and_the_hint_button_restores_it(brow
         "board picker stays closed after restore"
     );
 
+    board.press_with("\\", Modifiers::META);
+    assert!(ui_hidden(&mut board), "Cmd+\\ enters UI-less mode");
+    assert_restore_hint(&mut board, "Cmd+\\");
+    board.press_with("\\", Modifiers::META);
+    assert!(!ui_hidden(&mut board), "Cmd+\\ again restores the UI");
+
+    board.press_with("\\", Modifiers::META);
+    assert!(ui_hidden(&mut board));
+    board.press_with("\\", Modifiers::CTRL);
+    assert!(
+        !ui_hidden(&mut board),
+        "Ctrl+\\ restores UI hidden with Cmd+\\"
+    );
+
     board.click_on("document.querySelector('.board-panel__toggle')");
     assert_eq!(
         board.eval::<String>("document.querySelector('.board-panel').dataset.open"),
         "false"
     );
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::META);
     assert!(ui_hidden(&mut board));
+    assert_restore_hint(&mut board, "Cmd+\\");
     board.click_on("document.querySelector('.board-restore')");
     assert!(
         !ui_hidden(&mut board),
@@ -192,7 +213,7 @@ pub fn toggling_the_ui_keeps_the_canvas_in_place_and_keeps_the_dark_theme(browse
     assert!(header.height > 20.0, "header has height: {header:?}");
     let before = board.canvas();
 
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::CTRL);
     assert!(ui_hidden(&mut board));
     let hidden = board.canvas();
     assert!(
@@ -211,7 +232,7 @@ pub fn toggling_the_ui_keeps_the_canvas_in_place_and_keeps_the_dark_theme(browse
     let scheme: String = board.eval("getComputedStyle(document.documentElement).colorScheme");
     assert_eq!(scheme, "dark", "color-scheme stays dark in UI-less mode");
 
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::CTRL);
     assert!(!ui_hidden(&mut board));
     let restored = board.canvas();
     assert!(
@@ -227,7 +248,7 @@ pub fn toggling_the_ui_keeps_the_canvas_in_place_and_keeps_the_dark_theme(browse
 
 pub fn navigation_works_in_ui_less_mode_and_fits_the_whole_window(browser: &Browser) {
     let mut board = Board::open(browser, Site::example(), MONTH);
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::META);
     assert!(ui_hidden(&mut board));
 
     let free = board.free();
@@ -345,8 +366,8 @@ pub fn ui_less_mode_pauses_commenting_and_selection_and_restores_for_a_comment_l
     blur_composer_textarea(&mut board);
 
     board.note_requests();
-    board.press_with("/", Modifiers::CTRL);
-    assert!(ui_hidden(&mut board), "Ctrl+/ hides UI");
+    board.press_with("\\", Modifiers::CTRL);
+    assert!(ui_hidden(&mut board), "Ctrl+\\ hides UI");
     assert_eq!(
         board.eval::<String>("document.querySelector('.board').dataset.mode"),
         "",
@@ -387,7 +408,7 @@ pub fn ui_less_mode_pauses_commenting_and_selection_and_restores_for_a_comment_l
 
     let middle = board.middle();
     board.wheel(middle, 60.0, 40.0, Modifiers::NONE);
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::CTRL);
     assert!(!ui_hidden(&mut board), "UI restores");
 
     let link_after = board.in_screen_nth(0, ACTION, 3);
@@ -418,7 +439,7 @@ pub fn ui_less_mode_pauses_commenting_and_selection_and_restores_for_a_comment_l
         pin.bottom()
     );
 
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::META);
     assert!(ui_hidden(&mut board));
     board.eval::<Value>("location.hash = '#comment-1'");
     board.wait(
@@ -430,7 +451,7 @@ pub fn ui_less_mode_pauses_commenting_and_selection_and_restores_for_a_comment_l
     assert_no_problems(&mut board);
 }
 
-pub fn ctrl_slash_is_ignored_while_typing_and_with_other_modifiers(browser: &Browser) {
+pub fn backslash_is_ignored_while_typing_and_with_other_modifiers(browser: &Browser) {
     let mut board = Board::open(browser, Site::example(), MONTH);
     board.loaded();
 
@@ -442,28 +463,33 @@ pub fn ctrl_slash_is_ignored_while_typing_and_with_other_modifiers(browser: &Bro
         "document.activeElement?.matches('.board-composer textarea')",
     );
     board.type_text("keep typing");
-    board.press_with("/", Modifiers::CTRL);
-    assert!(
-        !ui_hidden(&mut board),
-        "Ctrl+/ is ignored while typing in a comment textarea"
-    );
-    assert!(
-        board.eval::<bool>("!!document.querySelector('.board-composer')"),
-        "composer remains open"
-    );
-    assert!(
-        board.eval::<bool>("document.activeElement?.matches('.board-composer textarea')"),
-        "focus remains in textarea"
-    );
+    for (mods, label) in [(Modifiers::CTRL, "Ctrl+\\"), (Modifiers::META, "Cmd+\\")] {
+        board.press_with("\\", mods);
+        assert!(
+            !ui_hidden(&mut board),
+            "{label} is ignored while typing in a comment textarea"
+        );
+        assert!(
+            board.eval::<bool>("!!document.querySelector('.board-composer')"),
+            "composer remains open after {label}"
+        );
+        assert!(
+            board.eval::<bool>("document.activeElement?.matches('.board-composer textarea')"),
+            "focus remains in textarea after {label}"
+        );
+    }
 
     board.press("Escape");
     board.press("Escape");
 
     for (key, mods, label) in [
-        ("?", Modifiers::CTRL | Modifiers::SHIFT, "Ctrl+Shift+/"),
-        ("/", Modifiers::ALT, "Alt+/"),
-        ("/", Modifiers::CTRL | Modifiers::ALT, "Ctrl+Alt+/"),
+        ("/", Modifiers::CTRL, "Ctrl+/"),
         ("/", Modifiers::META, "Meta+/"),
+        ("|", Modifiers::CTRL | Modifiers::SHIFT, "Ctrl+Shift+\\"),
+        ("|", Modifiers::META | Modifiers::SHIFT, "Meta+Shift+\\"),
+        ("\\", Modifiers::ALT, "Alt+\\"),
+        ("\\", Modifiers::CTRL | Modifiers::ALT, "Ctrl+Alt+\\"),
+        ("\\", Modifiers::CTRL | Modifiers::META, "Ctrl+Meta+\\"),
     ] {
         board.press_with(key, mods);
         assert!(
@@ -474,23 +500,23 @@ pub fn ctrl_slash_is_ignored_while_typing_and_with_other_modifiers(browser: &Bro
 
     board.eval::<Value>("document.querySelector('.board-toolbar__button').focus()");
     assert!(board.eval::<bool>("document.activeElement?.matches('.board-toolbar__button')"));
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::CTRL);
     assert!(
         ui_hidden(&mut board),
-        "Ctrl+/ works when a toolbar button has focus"
+        "Ctrl+\\ works when a toolbar button has focus"
     );
     assert!(
         !board.eval::<bool>("!!document.activeElement?.closest('.site-header, .board-toolbar')"),
         "hidden focused control is blurred"
     );
 
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::CTRL);
     assert!(!ui_hidden(&mut board));
     board.eval::<Value>("document.getElementById('theme-dark').focus()");
-    board.press_with("/", Modifiers::CTRL);
+    board.press_with("\\", Modifiers::META);
     assert!(
         ui_hidden(&mut board),
-        "Ctrl+/ works when a header radio has focus"
+        "Cmd+\\ works when a header radio has focus"
     );
     assert!(
         !board.eval::<bool>("!!document.activeElement?.closest('.site-header')"),

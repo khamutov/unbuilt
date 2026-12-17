@@ -557,6 +557,7 @@ fn key_of(key: &str) -> Result<(String, u32, Option<&str>), Error> {
         '-' => ("Minus".to_owned(), 189),
         '=' | '+' => ("Equal".to_owned(), 187),
         '/' | '?' => ("Slash".to_owned(), 191),
+        '\\' | '|' => ("Backslash".to_owned(), 220),
         _ => (String::new(), 0),
     };
     Ok((code, keycode, Some(key)))

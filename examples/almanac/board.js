@@ -20,7 +20,7 @@
   const ROOM = 1100; // the narrowest board that has room for the list of screens and the list of comments side by side
   const TYPING = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="radio"], [type="checkbox"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="color"], [type="file"], [type="image"])';
   const HELP =
-    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], and the left and right arrow keys, step through the states in reading order, and the up and down arrow keys go to the state above or below. C adds comments to the screens, and Esc leaves that. A click on an element of a screen selects it for the coding agent, and Esc, or a click on the ground, clears it. Ctrl+/ hides or shows the UI.";
+    "Ctrl or Cmd with the wheel, or a pinch, zooms. The wheel pans. Hold Space and drag, or drag with the middle button, to pan. + and - zoom, 0 is 100%, 1 fits the board. [ and ], and the left and right arrow keys, step through the states in reading order, and the up and down arrow keys go to the state above or below. C adds comments to the screens, and Esc leaves that. A click on an element of a screen selects it for the coding agent, and Esc, or a click on the ground, clears it. Ctrl+\\ or Cmd+\\ hides or shows the UI.";
 
   // The one state of the canvas. A point of the board's layout, in the world, is drawn at (x + wx * zoom, y + wy * zoom)
   // from the top left of the board's box. Everything that moves the view goes through setView or fly, and apply draws it. `fit` is
@@ -332,15 +332,19 @@
     commentButton,
     help,
   );
-  const restoreButton = button("board-restore ub-text-label-s", "", "Show the UI (Ctrl+/)", () => setUiHidden(false));
+  const restoreKey = make("kbd", "board-restore__key", "Ctrl+\\");
+  const restoreButton = button("board-restore ub-text-label-s", "", "Show the UI (Ctrl+\\)", () => setUiHidden(false));
   restoreButton.hidden = true;
-  restoreButton.append(make("kbd", "board-restore__key", "Ctrl+/"), " to show UI");
+  restoreButton.append(restoreKey, " to show UI");
 
-  function setUiHidden(hidden) {
+  function setUiHidden(hidden, shortcut = "Ctrl+\\") {
     const hide = Boolean(hidden);
     if (hide === uiHidden()) return;
     const before = box();
     if (hide) {
+      restoreKey.textContent = shortcut;
+      restoreButton.title = `Show the UI (${shortcut})`;
+      restoreButton.setAttribute("aria-label", `Show the UI (${shortcut})`);
       setBoardsOpen(false);
       setMode(false);
       if (document.activeElement?.closest(`.site-header, ${OVERLAY}`)) document.activeElement.blur();
@@ -463,11 +467,17 @@
     ArrowDown: () => stepLine(1),
     ArrowRight: () => step(1),
   };
+  function uiToggleKey(e) {
+    if (e.altKey || e.ctrlKey === e.metaKey) return null;
+    if (e.key !== "\\" && (e.shiftKey || e.code !== "Backslash")) return null;
+    return e.metaKey ? "Cmd+\\" : "Ctrl+\\";
+  }
   addEventListener("keydown", (e) => {
-    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "/" || (!e.shiftKey && e.code === "Slash"))) {
+    const toggleKey = uiToggleKey(e);
+    if (toggleKey) {
       if (owned(e)) return;
       e.preventDefault();
-      if (!e.repeat) setUiHidden(!uiHidden());
+      if (!e.repeat) setUiHidden(!uiHidden(), toggleKey);
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || owned(e)) return;
