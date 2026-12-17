@@ -413,6 +413,102 @@ fn serve_updates_open_pages_unless_it_is_told_not_to_with_no_reload() {
     );
 }
 
+fn serving_with_line(folder: &str, flags: &[&str]) -> (Serving, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_unbuilt"))
+        .args(["serve", folder, "0"])
+        .args(flags)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        BufReader::new(stdout).read_line(&mut line).ok();
+        sender.send(line).ok();
+    });
+    let mut serving = Serving { child, port: 0 };
+    let line = receiver
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or_else(|_| panic!("serve printed no address"));
+    let trimmed = line.trim().to_owned();
+    serving.port = trimmed
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|host_port| host_port.rsplit_once(':'))
+        .and_then(|(_, port)| port.parse().ok())
+        .unwrap_or_else(|| panic!("not an address: {line:?}"));
+    (serving, trimmed)
+}
+
+#[test]
+fn serve_bind_supports_non_loopback_and_localhost_and_rejects_invalid_addresses() {
+    let tree = tree();
+    let folder = dir(tree.path());
+
+    for bad in ["not-an-ip", "127.0.0.1:8765", ""] {
+        let ran = design(&["serve", &folder, "0", "--bind", bad]);
+        assert_eq!(ran.code, 2, "--bind {bad:?}: {}", ran.err);
+        assert!(
+            ran.err.contains("not an IP address or localhost"),
+            "{}",
+            ran.err
+        );
+        assert_eq!(ran.out, "");
+    }
+
+    let (local, local_line) = serving_with_line(&folder, &["--bind", "LocalHost", "--no-reload"]);
+    assert_eq!(
+        local_line,
+        format!("http://127.0.0.1:{}/almanac/", local.port)
+    );
+    drop(local);
+
+    let (open, open_line) = serving_with_line(&folder, &["--bind", "0.0.0.0", "--no-reload"]);
+    assert_eq!(open_line, format!("http://0.0.0.0:{}/almanac/", open.port));
+    let lan_host = format!("192.168.1.106:{}", open.port);
+    let mut stream = TcpStream::connect(("127.0.0.1", open.port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "GET /almanac/index.html HTTP/1.1\r\nHost: {lan_host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut page = Vec::new();
+    stream.read_to_end(&mut page).unwrap();
+    let page = String::from_utf8(page).unwrap();
+    assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+
+    let body = r#"{"op":"add","flow":"idle","screen":null,"width":null,"theme":null,"x":5,"y":6,"text":"LAN comment"}"#;
+    let mut stream = TcpStream::connect(("127.0.0.1", open.port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "POST /__comments/almanac/demo HTTP/1.1\r\n\
+         Host: {lan_host}\r\n\
+         Origin: http://{lan_host}\r\n\
+         Content-Type: application/json\r\n\
+         X-Design-Comments: 1\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut saved = Vec::new();
+    stream.read_to_end(&mut saved).unwrap();
+    let saved = String::from_utf8(saved).unwrap();
+    assert!(saved.starts_with("HTTP/1.1 200 OK"), "{saved}");
+    assert!(
+        tree.read("almanac/comments/demo.jsonl")
+            .contains("LAN comment")
+    );
+}
+
 #[test]
 fn check_passes_a_good_tree_and_counts_what_it_read() {
     let tree = tree();
