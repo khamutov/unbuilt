@@ -60,8 +60,8 @@ An error answers `{"error":"<a sentence>"}`, and the sentence never quotes a hea
 
 | Status | When |
 |---|---|
-| 403 | `Host` is not this server, on any request. |
-| 403 | `Origin` names another site, on any request. `PUT` and `DELETE` need an `Origin` that is this server. `GET` may have none. |
+| 403 | `Host` is not this server, on any request when bound to loopback. |
+| 403 | `Origin` names another site, on any request when bound to loopback. `PUT` and `DELETE` need an `Origin` that is this server on loopback; `GET` may have none. Non-loopback bindings relax `Host` and `Origin` checks. |
 | 405 | A method other than `GET`, `HEAD`, `PUT` or `DELETE`. An `Allow` header names these four. |
 | 415 | A `PUT` whose `Content-Type` is not `application/json`. |
 | 403 | A `PUT` or a `DELETE` with no `X-Design-Selection: 1`. |
